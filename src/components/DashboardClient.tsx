@@ -198,7 +198,8 @@ export function DashboardClient() {
             setErrorBanner({
               type: "missing_keys",
               message:
-                "네이버 검색광고 API 키(.env.local 또는 Vercel 환경 변수)가 아직 설정되지 않았습니다. 스팀 차트만 먼저 표시하며, 원하시면 데모 데이터로 전체 UI를 체험해 볼 수 있습니다.",
+                naverJson.error ||
+                "네이버 검색광고 API 키(.env.local 또는 Vercel 환경 변수)가 아직 설정되지 않았습니다.",
             });
             break;
           }

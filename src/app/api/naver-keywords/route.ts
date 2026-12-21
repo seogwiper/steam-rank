@@ -133,16 +133,34 @@ async function fetchNaverBatch(
 }
 
 export async function POST(request: NextRequest) {
-  const apiKey = process.env.NAVER_AD_API_KEY?.trim();
-  const secretKey = process.env.NAVER_AD_SECRET_KEY?.trim();
-  const customerId = process.env.NAVER_AD_CUSTOMER_ID?.trim();
+  const apiKey = (
+    process.env.NAVER_AD_API_KEY ||
+    process.env.NAVER_API_KEY ||
+    process.env.NAVER_SEARCHAD_API_KEY ||
+    process.env.NAVER_ACCESS_LICENSE
+  )?.trim();
+  const secretKey = (
+    process.env.NAVER_AD_SECRET_KEY ||
+    process.env.NAVER_SECRET_KEY ||
+    process.env.NAVER_SEARCHAD_SECRET_KEY
+  )?.trim();
+  const customerId = (
+    process.env.NAVER_AD_CUSTOMER_ID ||
+    process.env.NAVER_CUSTOMER_ID ||
+    process.env.NAVER_SEARCHAD_CUSTOMER_ID
+  )?.trim();
 
   if (!apiKey || !secretKey || !customerId) {
+    const missing: string[] = [];
+    if (!apiKey) missing.push("NAVER_AD_API_KEY");
+    if (!secretKey) missing.push("NAVER_AD_SECRET_KEY");
+    if (!customerId) missing.push("NAVER_AD_CUSTOMER_ID");
+
     return NextResponse.json(
       {
         code: "MISSING_API_KEYS",
-        error:
-          "네이버 검색광고 API 환경 변수(NAVER_AD_API_KEY, NAVER_AD_SECRET_KEY, NAVER_AD_CUSTOMER_ID)가 설정되지 않았습니다.",
+        missing,
+        error: `누락된 환경 변수: ${missing.join(", ")} (Vercel Settings → Environment Variables 저장 후 Redeploy 필요)`,
       },
       { status: 503 }
     );
