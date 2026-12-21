@@ -4,7 +4,6 @@ import type {
   GameDashboardRow,
   KeywordVolume,
   SteamGame,
-  VolumeTierFilter,
 } from "./types";
 
 const EDITION_PATTERNS: RegExp[] = [
@@ -244,33 +243,6 @@ export function buildInitialRow(
   };
 }
 
-export function matchesVolumeTier(
-  total: number,
-  tier: VolumeTierFilter
-): boolean {
-  switch (tier) {
-    case "10000+":
-      return total >= 10000;
-    case "5000-9999":
-      return total >= 5000 && total < 10000;
-    case "1000-4999":
-      return total >= 1000 && total < 5000;
-    case "under1000":
-      return total < 1000;
-    default:
-      return true;
-  }
-}
-
-export function getVolumeTierLabel(total: number): {
-  label: string;
-  tone: "sage" | "amber" | "blue" | "sand";
-} {
-  if (total >= 10000) return { label: "1만+", tone: "sage" };
-  if (total >= 5000) return { label: "5천+", tone: "amber" };
-  if (total >= 1000) return { label: "1천+", tone: "blue" };
-  return { label: "1천 미만", tone: "sand" };
-}
 
 export function formatNumber(n: number): string {
   return n.toLocaleString("ko-KR");

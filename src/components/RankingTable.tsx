@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Check,
   Copy,
   Download,
@@ -11,15 +14,14 @@ import {
   Search,
   X,
 } from "lucide-react";
-import {
-  formatNumber,
-  getRankDelta,
-  getVolumeTierLabel,
-} from "@/lib/keyword-utils";
-import type { GameDashboardRow } from "@/lib/types";
+import { formatNumber, getRankDelta } from "@/lib/keyword-utils";
+import type { GameDashboardRow, SortDirection, SortKey } from "@/lib/types";
 
 interface RankingTableProps {
   rows: GameDashboardRow[];
+  sortKey: SortKey;
+  sortDir: SortDirection;
+  onHeaderSort: (key: SortKey) => void;
   selectedAppIds: Set<number>;
   onToggleSelect: (appid: number) => void;
   onToggleSelectAll: () => void;
@@ -34,20 +36,41 @@ interface RankingTableProps {
   refreshingAppId: number | null;
 }
 
-function TierBadge({ total }: { total: number }) {
-  const { label, tone } = getVolumeTierLabel(total);
-  const styles: Record<typeof tone, string> = {
-    sage: "bg-[#E8F3EB] text-[#4A7856]",
-    amber: "bg-[#FDF4DC] text-[#9A741B]",
-    blue: "bg-[#EBF2FA] text-[#4A739C]",
-    sand: "bg-[#F3EEE8] text-[#7E746A]",
-  };
+function SortableHeader({
+  label,
+  columnKey,
+  activeKey,
+  sortDir,
+  onSort,
+  align = "center",
+}: {
+  label: string;
+  columnKey: SortKey;
+  activeKey: SortKey;
+  sortDir: SortDirection;
+  onSort: (key: SortKey) => void;
+  align?: "center" | "right";
+}) {
+  const isActive = activeKey === columnKey;
   return (
-    <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-semibold tabular-nums ${styles[tone]}`}
+    <button
+      type="button"
+      onClick={() => onSort(columnKey)}
+      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-[#EAE1D8] hover:text-[#2C2825] ${
+        align === "right" ? "ml-auto justify-end" : "justify-center"
+      } ${isActive ? "font-semibold text-[#2C2825]" : "text-[#847A70]"}`}
     >
-      {label}
-    </span>
+      <span>{label}</span>
+      {isActive ? (
+        sortDir === "asc" ? (
+          <ArrowUp className="h-3 w-3 text-[#5A8165]" />
+        ) : (
+          <ArrowDown className="h-3 w-3 text-[#5A8165]" />
+        )
+      ) : (
+        <ArrowUpDown className="h-3 w-3 opacity-40" />
+      )}
+    </button>
   );
 }
 
@@ -75,6 +98,9 @@ function PcMobileMiniBar({ pc, mobile }: { pc: number; mobile: number }) {
 
 export function RankingTable({
   rows,
+  sortKey,
+  sortDir,
+  onHeaderSort,
   selectedAppIds,
   onToggleSelect,
   onToggleSelectAll,
@@ -129,15 +155,86 @@ export function RankingTable({
                     {allSelected && <Check className="h-3 w-3 stroke-[3]" />}
                   </button>
                 </th>
-                <th className="w-14 px-2 py-3 text-center">순위</th>
-                <th className="min-w-[270px] px-3 py-3">게임</th>
-                <th className="w-[120px] px-3 py-3 text-right">가격</th>
-                <th className="w-[74px] px-2 py-3 text-center">변동</th>
-                <th className="w-[62px] px-2 py-3 text-center">주</th>
-
-                <th className="w-[135px] px-3 py-3 text-right">한글명 검색량</th>
-                <th className="w-[135px] px-3 py-3 text-right">영문명 검색량</th>
-                <th className="w-[175px] px-3 py-3 text-right">합산 검색량</th>
+                <th className="w-16 px-2 py-3 text-center">
+                  <SortableHeader
+                    label="순위"
+                    columnKey="steamRank"
+                    activeKey={sortKey}
+                    sortDir={sortDir}
+                    onSort={onHeaderSort}
+                    align="center"
+                  />
+                </th>
+                <th className="min-w-[270px] px-3 py-3 text-center">
+                  <SortableHeader
+                    label="게임"
+                    columnKey="name"
+                    activeKey={sortKey}
+                    sortDir={sortDir}
+                    onSort={onHeaderSort}
+                    align="center"
+                  />
+                </th>
+                <th className="w-[120px] px-3 py-3 text-center">
+                  <SortableHeader
+                    label="가격"
+                    columnKey="price"
+                    activeKey={sortKey}
+                    sortDir={sortDir}
+                    onSort={onHeaderSort}
+                    align="center"
+                  />
+                </th>
+                <th className="w-[80px] px-2 py-3 text-center">
+                  <SortableHeader
+                    label="변동"
+                    columnKey="rankDelta"
+                    activeKey={sortKey}
+                    sortDir={sortDir}
+                    onSort={onHeaderSort}
+                    align="center"
+                  />
+                </th>
+                <th className="w-[68px] px-2 py-3 text-center">
+                  <SortableHeader
+                    label="주"
+                    columnKey="consecutiveWeeks"
+                    activeKey={sortKey}
+                    sortDir={sortDir}
+                    onSort={onHeaderSort}
+                    align="center"
+                  />
+                </th>
+                <th className="w-[135px] px-3 py-3 text-right">
+                  <SortableHeader
+                    label="한글명 검색량"
+                    columnKey="koVolume"
+                    activeKey={sortKey}
+                    sortDir={sortDir}
+                    onSort={onHeaderSort}
+                    align="right"
+                  />
+                </th>
+                <th className="w-[135px] px-3 py-3 text-right">
+                  <SortableHeader
+                    label="영문명 검색량"
+                    columnKey="enVolume"
+                    activeKey={sortKey}
+                    sortDir={sortDir}
+                    onSort={onHeaderSort}
+                    align="right"
+                  />
+                </th>
+                <th className="w-[170px] px-3 py-3 text-right">
+                  <SortableHeader
+                    label="합산 검색량"
+                    columnKey="totalVolume"
+                    activeKey={sortKey}
+                    sortDir={sortDir}
+                    onSort={onHeaderSort}
+                    align="right"
+                  />
+                </th>
                 <th className="w-[118px] px-3 py-3 text-center">바로가기</th>
               </tr>
             </thead>
@@ -199,7 +296,7 @@ export function RankingTable({
                         </span>
                       </td>
 
-                      {/* Game Info (Steam thumbnail + Ko/En + inline keyword edit) */}
+                      {/* Game Info (Steam thumbnail + Ko/En + hover inline edit) */}
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-3">
                           <a
@@ -225,7 +322,6 @@ export function RankingTable({
                                 {row.nameKo}
                               </span>
 
-                              {/* Subtle pencil icon, emphasized on row hover */}
                               {!isEditing && (
                                 <button
                                   type="button"
@@ -244,7 +340,6 @@ export function RankingTable({
                               </p>
                             )}
 
-                            {/* Inline keyword editor (shown only when pencil icon is clicked) */}
                             {isEditing && (
                               <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-[#DCE8DF] bg-[#F7FBF8] p-2">
                                 <input
@@ -288,9 +383,9 @@ export function RankingTable({
                         </div>
                       </td>
 
-                      {/* Price & Discount (Steam column) */}
-                      <td className="px-3 py-3 text-right tabular-nums">
-                        <div className="flex flex-col items-end gap-0.5">
+                      {/* Price & Discount */}
+                      <td className="px-3 py-3 text-center tabular-nums">
+                        <div className="flex flex-col items-center gap-0.5">
                           {row.discountPercent > 0 && (
                             <span className="inline-flex rounded-full bg-[#E8F3EB] px-2 py-0.5 text-[11px] font-semibold text-[#477553]">
                               -{row.discountPercent}%
@@ -306,7 +401,7 @@ export function RankingTable({
                         </div>
                       </td>
 
-                      {/* Rank Change (Steam column) */}
+                      {/* Rank Change */}
                       <td className="px-2 py-3 text-center tabular-nums">
                         {delta.type === "new" && (
                           <span className="inline-flex rounded-full bg-[#EBF2FA] px-2 py-0.5 text-[11px] font-semibold text-[#4A739C]">
@@ -328,7 +423,7 @@ export function RankingTable({
                         )}
                       </td>
 
-                      {/* Consecutive Weeks (Steam column) */}
+                      {/* Consecutive Weeks */}
                       <td className="px-2 py-3 text-center text-[12.5px] text-[#7A7067] tabular-nums">
                         {row.consecutiveWeeks}주
                       </td>
@@ -390,7 +485,6 @@ export function RankingTable({
                                 영문 우세
                               </span>
                             )}
-                            <TierBadge total={row.combinedTotal} />
                             <span className="text-[14px] font-bold text-[#2C2825]">
                               {row.combinedTotal === 0 &&
                               row.volumeKo.isUnderTen

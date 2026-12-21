@@ -6,11 +6,8 @@ import {
   Gamepad2,
   RefreshCw,
 } from "lucide-react";
-import type { TopLimit } from "@/lib/types";
 
 interface HeaderProps {
-  limit: TopLimit;
-  onLimitChange: (limit: TopLimit) => void;
   updatedAt: number | null;
   isFromCache: boolean;
   isDemo: boolean;
@@ -32,11 +29,7 @@ function formatUpdatedAt(ts: number | null): string {
   return `${mm}.${dd} ${hh}:${min}`;
 }
 
-const LIMITS: TopLimit[] = [30, 50, 100];
-
 export function Header({
-  limit,
-  onLimitChange,
   updatedAt,
   isFromCache,
   isDemo,
@@ -55,44 +48,22 @@ export function Header({
   return (
     <header className="sticky top-0 z-30 border-b border-[#EAE2DA] bg-white/85 backdrop-blur-md">
       <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        {/* Left: Brand + Range Pills */}
+        {/* Left: Brand + Fixed Top 100 Badge */}
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#5A8165] text-white shadow-soft">
               <Gamepad2 className="h-4 w-4" />
             </div>
-            <div>
-              <h1 className="text-[16px] font-bold tracking-tight text-[#2C2825] leading-tight">
-                Steam Keyword Radar
-              </h1>
-            </div>
+            <h1 className="text-[16px] font-bold tracking-tight text-[#2C2825] leading-tight">
+              Steam Keyword Radar
+            </h1>
           </div>
 
           <span className="hidden h-4 w-px bg-[#E3DAD1] sm:inline-block" />
 
-          {/* Range selector pills matching reference top bar */}
-          <div className="flex items-center gap-1.5" role="tablist" aria-label="조회 범위 선택">
-            {LIMITS.map((item) => {
-              const active = limit === item;
-              return (
-                <button
-                  key={item}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  disabled={isLoading}
-                  onClick={() => onLimitChange(item)}
-                  className={`rounded-full px-3 py-1 text-[12.5px] font-medium transition-all tabular-nums ${
-                    active
-                      ? "bg-[#5A8165] text-white shadow-soft"
-                      : "border border-[#E6DED6] bg-[#FAF7F4] text-[#6A6158] hover:border-[#D4C8BC] hover:bg-white"
-                  } disabled:opacity-60`}
-                >
-                  Top {item}
-                </button>
-              );
-            })}
-          </div>
+          <span className="rounded-full bg-[#5A8165] px-3 py-1 text-[12px] font-semibold text-white shadow-soft tabular-nums">
+            KR Top 100
+          </span>
 
           {/* Last updated badge */}
           <div className="hidden items-center gap-1.5 text-[12px] text-[#948A80] md:flex">

@@ -1,18 +1,19 @@
 export type TopLimit = 30 | 50 | 100;
 
+export type SortDirection = "asc" | "desc";
+
 export type SortKey =
   | "totalVolume"
   | "steamRank"
+  | "name"
+  | "price"
+  | "rankDelta"
+  | "consecutiveWeeks"
+  | "koVolume"
+  | "enVolume"
   | "pcVolume"
   | "mobileVolume"
   | "discountPercent";
-
-export type VolumeTierFilter =
-  | "all"
-  | "10000+"
-  | "5000-9999"
-  | "1000-4999"
-  | "under1000";
 
 export type TableColumnMode = "compact" | "split";
 

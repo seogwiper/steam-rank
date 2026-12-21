@@ -13,7 +13,6 @@ import {
   computeCombinedRow,
   formatNumber,
   getRankDelta,
-  matchesVolumeTier,
   resolveGameKeywords,
 } from "@/lib/keyword-utils";
 import {
@@ -27,13 +26,26 @@ import type {
   GameDashboardRow,
   KeywordVolume,
   NaverKeywordApiItem,
+  SortDirection,
   SortKey,
   SteamGame,
-  TopLimit,
-  VolumeTierFilter,
 } from "@/lib/types";
 
+const FIXED_LIMIT = 100 as const;
 const NAVER_CLIENT_CHUNK_SIZE = 5;
+
+function defaultDirectionFor(key: SortKey): SortDirection {
+  if (key === "steamRank" || key === "name") return "asc";
+  return "desc";
+}
+
+function getDeltaSortScore(row: GameDashboardRow): number {
+  const delta = getRankDelta(row.rank, row.lastWeekRank);
+  if (delta.type === "new") return 10000;
+  if (delta.type === "up") return delta.diff;
+  if (delta.type === "down") return -delta.diff;
+  return 0;
+}
 
 function applyVolumeItem(
   base: KeywordVolume,
@@ -66,7 +78,6 @@ function applyVolumeItem(
 }
 
 export function DashboardClient() {
-  const [limit, setLimit] = useState<TopLimit>(30);
   const [rows, setRows] = useState<GameDashboardRow[]>([]);
   const [customAliases, setCustomAliases] = useState<CustomAliasMap>({});
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
@@ -85,10 +96,10 @@ export function DashboardClient() {
 
   // Filters & sorting
   const [sortKey, setSortKey] = useState<SortKey>("totalVolume");
+  const [sortDir, setSortDir] = useState<SortDirection>("desc");
   const [onlyDiscount, setOnlyDiscount] = useState(false);
   const [onlyNew, setOnlyNew] = useState(false);
   const [excludeFree, setExcludeFree] = useState(false);
-  const [volumeTier, setVolumeTier] = useState<VolumeTierFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
 
   // Selection, modal, inline refresh, toast
@@ -106,223 +117,203 @@ export function DashboardClient() {
     toastTimerRef.current = setTimeout(() => setToast(null), 2600);
   }, []);
 
-  const fetchLiveDashboard = useCallback(
-    async (targetLimit: TopLimit, aliases: CustomAliasMap) => {
-      const requestId = ++activeRequestIdRef.current;
-      setIsLoading(true);
-      setIsFromCache(false);
-      setIsDemo(false);
-      setErrorBanner(null);
-      setSelectedAppIds(new Set());
-      setProgress({
-        current: 0,
-        total: targetLimit,
-        label: "스팀 KR 인기 게임 불러오는 중...",
+  const fetchLiveDashboard = useCallback(async (aliases: CustomAliasMap) => {
+    const requestId = ++activeRequestIdRef.current;
+    setIsLoading(true);
+    setIsFromCache(false);
+    setIsDemo(false);
+    setErrorBanner(null);
+    setSelectedAppIds(new Set());
+    setProgress({
+      current: 0,
+      total: FIXED_LIMIT,
+      label: "스팀 KR Top 100 불러오는 중...",
+    });
+
+    try {
+      const steamRes = await fetch(`/api/steam-top?limit=${FIXED_LIMIT}`, {
+        cache: "no-store",
+      });
+      const steamJson = (await steamRes.json()) as {
+        games?: SteamGame[];
+        error?: string;
+      };
+
+      if (!steamRes.ok || !steamJson.games) {
+        throw new Error(
+          steamJson.error || "스팀 인기 차트를 불러오지 못했습니다."
+        );
+      }
+
+      if (activeRequestIdRef.current !== requestId) return;
+
+      const initialRows = steamJson.games.map((g) => {
+        const base = buildInitialRow(g, aliases);
+        return {
+          ...base,
+          volumeKo: { ...base.volumeKo, status: "loading" as const },
+          volumeEn: { ...base.volumeEn, status: "loading" as const },
+        };
       });
 
-      try {
-        const steamRes = await fetch(`/api/steam-top?limit=${targetLimit}`, {
-          cache: "no-store",
+      setRows(initialRows);
+
+      const uniqueQueryKeys: string[] = [];
+      const seen = new Set<string>();
+      for (const r of initialRows) {
+        if (r.queryKeyKo && !seen.has(r.queryKeyKo)) {
+          seen.add(r.queryKeyKo);
+          uniqueQueryKeys.push(r.queryKeyKo);
+        }
+        if (!r.isSameKeyword && r.queryKeyEn && !seen.has(r.queryKeyEn)) {
+          seen.add(r.queryKeyEn);
+          uniqueQueryKeys.push(r.queryKeyEn);
+        }
+      }
+
+      const volumeMap: Record<string, NaverKeywordApiItem> = {};
+      let missingApiKeys = false;
+
+      setProgress({
+        current: 0,
+        total: initialRows.length,
+        label: "네이버 검색량 조회 중...",
+      });
+
+      for (let i = 0; i < uniqueQueryKeys.length; i += NAVER_CLIENT_CHUNK_SIZE) {
+        if (activeRequestIdRef.current !== requestId) return;
+
+        const chunk = uniqueQueryKeys.slice(i, i + NAVER_CLIENT_CHUNK_SIZE);
+        const naverRes = await fetch("/api/naver-keywords", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ keywords: chunk }),
         });
-        const steamJson = (await steamRes.json()) as {
-          games?: SteamGame[];
+
+        const naverJson = (await naverRes.json()) as {
+          results?: Record<string, NaverKeywordApiItem>;
+          code?: string;
           error?: string;
         };
 
-        if (!steamRes.ok || !steamJson.games) {
+        if (naverJson.code === "MISSING_API_KEYS") {
+          missingApiKeys = true;
+          setErrorBanner({
+            type: "missing_keys",
+            message:
+              naverJson.error ||
+              "네이버 검색광고 API 키(.env.local 또는 Vercel 환경 변수)가 아직 설정되지 않았습니다.",
+          });
+          break;
+        }
+
+        if (!naverRes.ok) {
           throw new Error(
-            steamJson.error || "스팀 인기 차트를 불러오지 못했습니다."
+            naverJson.error || "네이버 검색량 조회에 실패했습니다."
           );
         }
 
-        if (activeRequestIdRef.current !== requestId) return;
-
-        const initialRows = steamJson.games.map((g) => ({
-          ...buildInitialRow(g, aliases),
-          volumeKo: {
-            ...buildInitialRow(g, aliases).volumeKo,
-            status: "loading" as const,
-          },
-          volumeEn: {
-            ...buildInitialRow(g, aliases).volumeEn,
-            status: "loading" as const,
-          },
-        }));
-
-        setRows(initialRows);
-
-        // Deduplicate query keys across all games (skipping queryKeyEn if identical)
-        const uniqueQueryKeys: string[] = [];
-        const seen = new Set<string>();
-        for (const r of initialRows) {
-          if (r.queryKeyKo && !seen.has(r.queryKeyKo)) {
-            seen.add(r.queryKeyKo);
-            uniqueQueryKeys.push(r.queryKeyKo);
-          }
-          if (!r.isSameKeyword && r.queryKeyEn && !seen.has(r.queryKeyEn)) {
-            seen.add(r.queryKeyEn);
-            uniqueQueryKeys.push(r.queryKeyEn);
-          }
+        if (naverJson.results) {
+          Object.assign(volumeMap, naverJson.results);
         }
 
-        const volumeMap: Record<string, NaverKeywordApiItem> = {};
-        let missingApiKeys = false;
-
+        const completedGames = Math.min(
+          initialRows.length,
+          Math.round(
+            ((i + chunk.length) / Math.max(1, uniqueQueryKeys.length)) *
+              initialRows.length
+          )
+        );
         setProgress({
-          current: 0,
+          current: completedGames,
           total: initialRows.length,
           label: "네이버 검색량 조회 중...",
         });
 
-        for (let i = 0; i < uniqueQueryKeys.length; i += NAVER_CLIENT_CHUNK_SIZE) {
-          if (activeRequestIdRef.current !== requestId) return;
-
-          const chunk = uniqueQueryKeys.slice(i, i + NAVER_CLIENT_CHUNK_SIZE);
-          const naverRes = await fetch("/api/naver-keywords", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ keywords: chunk }),
-          });
-
-          const naverJson = (await naverRes.json()) as {
-            results?: Record<string, NaverKeywordApiItem>;
-            code?: string;
-            error?: string;
-          };
-
-          if (naverJson.code === "MISSING_API_KEYS") {
-            missingApiKeys = true;
-            setErrorBanner({
-              type: "missing_keys",
-              message:
-                naverJson.error ||
-                "네이버 검색광고 API 키(.env.local 또는 Vercel 환경 변수)가 아직 설정되지 않았습니다.",
-            });
-            break;
-          }
-
-          if (!naverRes.ok) {
-            throw new Error(
-              naverJson.error || "네이버 검색량 조회에 실패했습니다."
-            );
-          }
-
-          if (naverJson.results) {
-            Object.assign(volumeMap, naverJson.results);
-          }
-
-          const completedGames = Math.min(
-            initialRows.length,
-            Math.round(
-              ((i + chunk.length) / Math.max(1, uniqueQueryKeys.length)) *
-                initialRows.length
-            )
-          );
-          setProgress({
-            current: completedGames,
-            total: initialRows.length,
-            label: "네이버 검색량 조회 중...",
-          });
-
-          // Incrementally paint rows as batches arrive
-          setRows((prev) =>
-            prev.map((row) => {
-              const koItem = volumeMap[row.queryKeyKo];
-              const enItem = row.isSameKeyword
-                ? koItem
-                : volumeMap[row.queryKeyEn];
-              if (!koItem && !enItem) return row;
-              return computeCombinedRow({
-                ...row,
-                volumeKo: koItem ? applyVolumeItem(row.volumeKo, koItem) : row.volumeKo,
-                volumeEn: enItem ? applyVolumeItem(row.volumeEn, enItem) : row.volumeEn,
-              });
-            })
-          );
-        }
-
-        if (activeRequestIdRef.current !== requestId) return;
-
-        const finalRows = initialRows.map((row) => {
-          if (missingApiKeys) {
-            return {
+        setRows((prev) =>
+          prev.map((row) => {
+            const koItem = volumeMap[row.queryKeyKo];
+            const enItem = row.isSameKeyword
+              ? koItem
+              : volumeMap[row.queryKeyEn];
+            if (!koItem && !enItem) return row;
+            return computeCombinedRow({
               ...row,
-              volumeKo: { ...row.volumeKo, status: "idle" as const },
-              volumeEn: { ...row.volumeEn, status: "idle" as const },
-            };
-          }
-          const koItem = volumeMap[row.queryKeyKo];
-          const enItem = row.isSameKeyword ? koItem : volumeMap[row.queryKeyEn];
-          return computeCombinedRow({
-            ...row,
-            volumeKo: applyVolumeItem(row.volumeKo, koItem),
-            volumeEn: applyVolumeItem(row.volumeEn, enItem),
-          });
-        });
-
-        const now = Date.now();
-        setRows(finalRows);
-        setUpdatedAt(now);
-
-        if (!missingApiKeys) {
-          saveCachedDashboard({
-            limit: targetLimit,
-            updatedAt: now,
-            rows: finalRows,
-            isDemo: false,
-          });
-        }
-      } catch (err) {
-        if (activeRequestIdRef.current !== requestId) return;
-        const message =
-          err instanceof Error
-            ? err.message
-            : "데이터를 불러오는 중 문제가 발생했습니다.";
-        setErrorBanner({ type: "error", message });
-      } finally {
-        if (activeRequestIdRef.current === requestId) {
-          setIsLoading(false);
-          setProgress(null);
-        }
+              volumeKo: koItem
+                ? applyVolumeItem(row.volumeKo, koItem)
+                : row.volumeKo,
+              volumeEn: enItem
+                ? applyVolumeItem(row.volumeEn, enItem)
+                : row.volumeEn,
+            });
+          })
+        );
       }
-    },
-    []
-  );
 
-  // Initial mount: hydrate aliases and check 6-hour localStorage cache
+      if (activeRequestIdRef.current !== requestId) return;
+
+      const finalRows = initialRows.map((row) => {
+        if (missingApiKeys) {
+          return {
+            ...row,
+            volumeKo: { ...row.volumeKo, status: "idle" as const },
+            volumeEn: { ...row.volumeEn, status: "idle" as const },
+          };
+        }
+        const koItem = volumeMap[row.queryKeyKo];
+        const enItem = row.isSameKeyword ? koItem : volumeMap[row.queryKeyEn];
+        return computeCombinedRow({
+          ...row,
+          volumeKo: applyVolumeItem(row.volumeKo, koItem),
+          volumeEn: applyVolumeItem(row.volumeEn, enItem),
+        });
+      });
+
+      const now = Date.now();
+      setRows(finalRows);
+      setUpdatedAt(now);
+
+      if (!missingApiKeys) {
+        saveCachedDashboard({
+          limit: FIXED_LIMIT,
+          updatedAt: now,
+          rows: finalRows,
+          isDemo: false,
+        });
+      }
+    } catch (err) {
+      if (activeRequestIdRef.current !== requestId) return;
+      const message =
+        err instanceof Error
+          ? err.message
+          : "데이터를 불러오는 중 문제가 발생했습니다.";
+      setErrorBanner({ type: "error", message });
+    } finally {
+      if (activeRequestIdRef.current === requestId) {
+        setIsLoading(false);
+        setProgress(null);
+      }
+    }
+  }, []);
+
+  // Initial mount: hydrate aliases and check 6-hour Top 100 cache
   useEffect(() => {
     const storedAliases = loadCustomAliases();
     setCustomAliases(storedAliases);
 
-    const cached = loadCachedDashboard(30);
+    const cached = loadCachedDashboard(FIXED_LIMIT);
     if (cached && cached.rows.length > 0) {
       setRows(cached.rows);
       setUpdatedAt(cached.updatedAt);
       setIsFromCache(true);
       setIsDemo(Boolean(cached.isDemo));
     } else {
-      void fetchLiveDashboard(30, storedAliases);
+      void fetchLiveDashboard(storedAliases);
     }
   }, [fetchLiveDashboard]);
 
-  const handleLimitChange = (nextLimit: TopLimit) => {
-    if (nextLimit === limit) return;
-    setLimit(nextLimit);
-    const cached = loadCachedDashboard(nextLimit);
-    if (cached && cached.rows.length > 0) {
-      setRows(cached.rows);
-      setUpdatedAt(cached.updatedAt);
-      setIsFromCache(true);
-      setIsDemo(Boolean(cached.isDemo));
-      setErrorBanner(null);
-      setSelectedAppIds(new Set());
-    } else {
-      void fetchLiveDashboard(nextLimit, customAliases);
-    }
-  };
-
   const handleRefresh = () => {
-    void fetchLiveDashboard(limit, customAliases);
+    void fetchLiveDashboard(customAliases);
   };
 
   const handleLoadDemo = () => {
@@ -334,7 +325,17 @@ export function DashboardClient() {
     setIsFromCache(false);
     setErrorBanner(null);
     setSelectedAppIds(new Set());
-    showToast("데모 데이터를 불러왔어요. 모든 필터·정렬·수정을 체험할 수 있어요.");
+    showToast("데모 데이터를 불러왔어요.");
+  };
+
+  // Top sort pill click: select key with its natural default direction (or toggle if same)
+  const handleSortChange = (nextKey: SortKey) => {
+    if (nextKey === sortKey) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(nextKey);
+      setSortDir(defaultDirectionFor(nextKey));
+    }
   };
 
   // Inline keyword edit + single-row instant Naver re-fetch
@@ -359,15 +360,22 @@ export function DashboardClient() {
 
     const resolved = resolveGameKeywords(targetRow, nextAliases);
 
-    // If demo mode, update locally without hitting live Naver endpoint
     if (isDemo) {
       const updatedRows = rows.map((r) =>
         r.appid === appid
           ? computeCombinedRow({
               ...r,
               ...resolved,
-              volumeKo: { ...r.volumeKo, keyword: resolved.keywordKo, queryKey: resolved.queryKeyKo },
-              volumeEn: { ...r.volumeEn, keyword: resolved.keywordEn, queryKey: resolved.queryKeyEn },
+              volumeKo: {
+                ...r.volumeKo,
+                keyword: resolved.keywordKo,
+                queryKey: resolved.queryKeyKo,
+              },
+              volumeEn: {
+                ...r.volumeEn,
+                keyword: resolved.keywordEn,
+                queryKey: resolved.queryKeyEn,
+              },
             })
           : r
       );
@@ -407,11 +415,19 @@ export function DashboardClient() {
           ...r,
           ...resolved,
           volumeKo: applyVolumeItem(
-            { ...r.volumeKo, keyword: resolved.keywordKo, queryKey: resolved.queryKeyKo },
+            {
+              ...r.volumeKo,
+              keyword: resolved.keywordKo,
+              queryKey: resolved.queryKeyKo,
+            },
             koItem
           ),
           volumeEn: applyVolumeItem(
-            { ...r.volumeEn, keyword: resolved.keywordEn, queryKey: resolved.queryKeyEn },
+            {
+              ...r.volumeEn,
+              keyword: resolved.keywordEn,
+              queryKey: resolved.queryKeyEn,
+            },
             enItem
           ),
         });
@@ -420,7 +436,7 @@ export function DashboardClient() {
       setRows(updatedRows);
       if (updatedAt) {
         saveCachedDashboard({
-          limit,
+          limit: FIXED_LIMIT,
           updatedAt,
           rows: updatedRows,
           isDemo: false,
@@ -429,7 +445,9 @@ export function DashboardClient() {
       showToast(`'${resolved.keywordKo}' 검색량을 최신화했어요.`);
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : "키워드 재조회 중 오류가 발생했습니다.";
+        err instanceof Error
+          ? err.message
+          : "키워드 재조회 중 오류가 발생했습니다.";
       showToast(msg);
     } finally {
       setRefreshingAppId(null);
@@ -452,7 +470,6 @@ export function DashboardClient() {
     setCustomAliases(nextAliases);
     saveCustomAliases(nextAliases);
 
-    // If this appid is currently in the table, re-query it right away
     const exists = rows.some((r) => r.appid === appid);
     if (exists) {
       void handleSaveInlineKeyword(appid, keywordKo, keywordEn ?? "");
@@ -479,7 +496,6 @@ export function DashboardClient() {
         return false;
       }
       if (excludeFree && row.isFree) return false;
-      if (!matchesVolumeTier(row.combinedTotal, volumeTier)) return false;
 
       if (q) {
         const haystack =
@@ -489,35 +505,52 @@ export function DashboardClient() {
       return true;
     });
 
+    const mult = sortDir === "asc" ? 1 : -1;
+
     return [...filtered].sort((a, b) => {
+      let cmp = 0;
       switch (sortKey) {
         case "steamRank":
-          return a.rank - b.rank;
+          cmp = a.rank - b.rank;
+          break;
+        case "name":
+          cmp = a.nameKo.localeCompare(b.nameKo, "ko");
+          break;
+        case "price":
+          cmp = a.finalPrice - b.finalPrice;
+          break;
+        case "rankDelta":
+          cmp = getDeltaSortScore(a) - getDeltaSortScore(b);
+          break;
+        case "consecutiveWeeks":
+          cmp = a.consecutiveWeeks - b.consecutiveWeeks;
+          break;
+        case "koVolume":
+          cmp = a.volumeKo.total - b.volumeKo.total;
+          break;
+        case "enVolume":
+          cmp =
+            (a.isSameKeyword ? -1 : a.volumeEn.total) -
+            (b.isSameKeyword ? -1 : b.volumeEn.total);
+          break;
         case "pcVolume":
-          return b.combinedPc - a.combinedPc || a.rank - b.rank;
+          cmp = a.combinedPc - b.combinedPc;
+          break;
         case "mobileVolume":
-          return b.combinedMobile - a.combinedMobile || a.rank - b.rank;
+          cmp = a.combinedMobile - b.combinedMobile;
+          break;
         case "discountPercent":
-          return (
-            b.discountPercent - a.discountPercent ||
-            b.combinedTotal - a.combinedTotal
-          );
+          cmp = a.discountPercent - b.discountPercent;
+          break;
         case "totalVolume":
         default:
-          return b.combinedTotal - a.combinedTotal || a.rank - b.rank;
+          cmp = a.combinedTotal - b.combinedTotal;
+          break;
       }
+      return cmp !== 0 ? cmp * mult : a.rank - b.rank;
     });
-  }, [
-    rows,
-    onlyDiscount,
-    onlyNew,
-    excludeFree,
-    volumeTier,
-    searchQuery,
-    sortKey,
-  ]);
+  }, [rows, onlyDiscount, onlyNew, excludeFree, searchQuery, sortKey, sortDir]);
 
-  // Selection handlers
   const handleToggleSelect = (appid: number) => {
     setSelectedAppIds((prev) => {
       const next = new Set(prev);
@@ -571,8 +604,6 @@ export function DashboardClient() {
   return (
     <div className="min-h-screen pb-16">
       <Header
-        limit={limit}
-        onLimitChange={handleLimitChange}
         updatedAt={updatedAt}
         isFromCache={isFromCache}
         isDemo={isDemo}
@@ -581,11 +612,10 @@ export function DashboardClient() {
         customAliasCount={Object.keys(customAliases).length}
         onRefresh={handleRefresh}
         onOpenAliasModal={() => setIsAliasModalOpen(true)}
-        onDownloadCsv={() => triggerCsvDownload(filteredRows, `top${limit}`)}
+        onDownloadCsv={() => triggerCsvDownload(filteredRows, "top100")}
       />
 
       <main className="mx-auto max-w-[1380px] space-y-4 px-4 pt-5 sm:px-6">
-        {/* Error / Missing API Keys Banner */}
         {errorBanner && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F0D5CE] bg-[#FDF2EF] px-4 py-3 text-[13px] text-[#8F463B]">
             <div className="flex items-start gap-2.5">
@@ -603,27 +633,26 @@ export function DashboardClient() {
           </div>
         )}
 
-        {/* Filter & Sort Controls */}
         <FilterBar
           sortKey={sortKey}
-          onSortChange={setSortKey}
+          onSortChange={handleSortChange}
           onlyDiscount={onlyDiscount}
           onToggleDiscount={() => setOnlyDiscount((v) => !v)}
           onlyNew={onlyNew}
           onToggleNew={() => setOnlyNew((v) => !v)}
           excludeFree={excludeFree}
           onToggleExcludeFree={() => setExcludeFree((v) => !v)}
-          volumeTier={volumeTier}
-          onVolumeTierChange={setVolumeTier}
           searchQuery={searchQuery}
           onSearchQueryChange={setSearchQuery}
           filteredCount={filteredRows.length}
           totalCount={rows.length}
         />
 
-        {/* Main Ranking Table */}
         <RankingTable
           rows={filteredRows}
+          sortKey={sortKey}
+          sortDir={sortDir}
+          onHeaderSort={handleSortChange}
           selectedAppIds={selectedAppIds}
           onToggleSelect={handleToggleSelect}
           onToggleSelectAll={handleToggleSelectAll}
@@ -640,11 +669,10 @@ export function DashboardClient() {
         />
 
         <footer className="pt-2 text-center text-[12px] text-[#9A9086]">
-          Steam Keyword Radar · 스팀 KR 인기 차트 &amp; 네이버 월간 검색량 분석 도구
+          Steam Keyword Radar · 스팀 KR Top 100 &amp; 네이버 월간 검색량 분석 도구
         </footer>
       </main>
 
-      {/* Custom Alias Dictionary Modal */}
       <AliasModal
         isOpen={isAliasModalOpen}
         onClose={() => setIsAliasModalOpen(false)}
@@ -654,7 +682,6 @@ export function DashboardClient() {
         onDeleteAlias={handleDeleteModalAlias}
       />
 
-      {/* Toast Notification */}
       {toast && (
         <div
           role="status"
