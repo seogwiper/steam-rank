@@ -1,12 +1,12 @@
 export interface BuiltInAlias {
   appid?: number;
-  matchEn: string; // Case-insensitive normalized English title
+  matchEn: string; // Case-insensitive normalized English title or prefix
   ko: string; // Preferred Korean search keyword
 }
 
 /**
  * 스팀 한국 스토어에도 영문명으로 등록되거나, 국내 게이머들이 주로 부르는
- * 한글 명칭이 따로 있는 주요 인기작 30종 내장 기본 사전.
+ * 한글 명칭이 따로 있는 주요 인기작 내장 기본 사전.
  * 우선순위: localStorage 사용자 수정값 > 내장 기본 사전 > 스팀 자동 정제값
  */
 export const DEFAULT_KOREAN_ALIASES: BuiltInAlias[] = [
@@ -45,4 +45,40 @@ export const DEFAULT_KOREAN_ALIASES: BuiltInAlias[] = [
   { appid: 1771300, matchEn: "Kingdom Come Deliverance II", ko: "킹덤컴딜리버런스2" },
   { appid: 3164500, matchEn: "Schedule I", ko: "스케줄1" },
   { appid: 3241660, matchEn: "R.E.P.O.", ko: "레포" },
+  // 추가 인기 영문 등록작 & 시리즈
+  { appid: 2399830, matchEn: "ARK Survival Ascended", ko: "아크서바이벌" },
+  { appid: 346110, matchEn: "ARK Survival Evolved", ko: "아크서바이벌" },
+  { appid: 534380, matchEn: "Dying Light 2 Stay Human", ko: "다잉라이트2" },
+  { appid: 239140, matchEn: "Dying Light", ko: "다잉라이트" },
+  { appid: 960170, matchEn: "DJMAX RESPECT V", ko: "디제이맥스" },
+  { appid: 1361210, matchEn: "Warhammer 40000 Darktide", ko: "다크타이드" },
+  { appid: 2208920, matchEn: "Assassin's Creed Valhalla", ko: "어쌔신크리드발할라" },
+  { appid: 812140, matchEn: "Assassin's Creed Odyssey", ko: "어쌔신크리드오디세이" },
+  { appid: 1384160, matchEn: "GUILTY GEAR STRIVE", ko: "길티기어스트라이브" },
+  { appid: 3679080, matchEn: "The Seven Deadly Sins Origin", ko: "일곱개의대죄" },
+  { appid: 381210, matchEn: "Dead by Daylight", ko: "데드바이데이라이트" },
+  { appid: 1551360, matchEn: "Forza Horizon 5", ko: "포르자호라이즌5" },
+  { appid: 1203220, matchEn: "NARAKA BLADEPOINT", ko: "나라카블레이드포인트" },
+  { appid: 1426210, matchEn: "It Takes Two", ko: "잇테이크스투" },
+  { appid: 2001120, matchEn: "Split Fiction", ko: "스플릿픽션" },
+  { appid: 367520, matchEn: "Hollow Knight", ko: "할로우나이트" },
+  { appid: 294100, matchEn: "RimWorld", ko: "림월드" },
+  { appid: 427520, matchEn: "Factorio", ko: "팩토리오" },
+  { appid: 108600, matchEn: "Project Zomboid", ko: "프로젝트좀보이드" },
+  { appid: 227300, matchEn: "Euro Truck Simulator 2", ko: "유로트럭시뮬레이터2" },
+  { appid: 289070, matchEn: "Sid Meier's Civilization VI", ko: "문명6" },
+  { appid: 1295660, matchEn: "Sid Meier's Civilization VII", ko: "문명7" },
+  { appid: 1142710, matchEn: "Total War WARHAMMER III", ko: "토탈워워해머3" },
+  { appid: 814380, matchEn: "Sekiro Shadows Die Twice", ko: "세키로" },
+  { appid: 374320, matchEn: "DARK SOULS III", ko: "다크소울3" },
+  { appid: 2050650, matchEn: "Resident Evil 4", ko: "바이오하자드4" },
+  { appid: 2215430, matchEn: "Ghost of Tsushima", ko: "고스트오브쓰시마" },
+  { appid: 1593500, matchEn: "God of War", ko: "갓오브워" },
+  { appid: 2322010, matchEn: "God of War Ragnarok", ko: "갓오브워라그나로크" },
+  { appid: 1687950, matchEn: "Persona 5 Royal", ko: "페르소나5로열" },
+  { appid: 2679460, matchEn: "Metaphor ReFantazio", ko: "메타포리판타지오" },
+  { appid: 2357570, matchEn: "Overwatch 2", ko: "오버워치2" },
+  { appid: 550, matchEn: "Left 4 Dead 2", ko: "레프트4데드2" },
+  { appid: 264710, matchEn: "Subnautica", ko: "서브노티카" },
+  { appid: 1222670, matchEn: "The Sims 4", ko: "심즈4" },
 ];

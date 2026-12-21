@@ -10,9 +10,11 @@ import {
   buildCsvContent,
   buildInitialRow,
   computeCombinedRow,
+  extractMainTitle,
   formatNumber,
   getRankDelta,
   resolveGameKeywords,
+  toNaverQueryKeyword,
 } from "@/lib/keyword-utils";
 import {
   loadCachedDashboard,
@@ -156,16 +158,114 @@ export function DashboardClient() {
 
       const uniqueQueryKeys: string[] = [];
       const seen = new Set<string>();
-      for (const r of initialRows) {
-        if (r.queryKeyKo && !seen.has(r.queryKeyKo)) {
-          seen.add(r.queryKeyKo);
-          uniqueQueryKeys.push(r.queryKeyKo);
+      const fallbackByAppId = new Map<
+        number,
+        { koDisplay?: string; koKey?: string; enDisplay?: string; enKey?: string }
+      >();
+
+      const pushKey = (k: string) => {
+        if (k && !seen.has(k)) {
+          seen.add(k);
+          uniqueQueryKeys.push(k);
         }
-        if (!r.isSameKeyword && r.queryKeyEn && !seen.has(r.queryKeyEn)) {
-          seen.add(r.queryKeyEn);
-          uniqueQueryKeys.push(r.queryKeyEn);
+      };
+
+      for (const r of initialRows) {
+        pushKey(r.queryKeyKo);
+        if (!r.isSameKeyword) pushKey(r.queryKeyEn);
+
+        // 부제(:, -, ～)가 있는 게임은 앞쪽 메인 타이틀을 폴백 후보로 함께 조회
+        if (!r.isCustomAlias) {
+          const mainKo = extractMainTitle(r.nameKo);
+          const mainKoKey = toNaverQueryKeyword(mainKo);
+          const mainEn = extractMainTitle(r.nameEn);
+          const mainEnKey = toNaverQueryKeyword(mainEn);
+          const fb: {
+            koDisplay?: string;
+            koKey?: string;
+            enDisplay?: string;
+            enKey?: string;
+          } = {};
+
+          if (mainKoKey && mainKoKey !== r.queryKeyKo) {
+            fb.koDisplay = mainKo;
+            fb.koKey = mainKoKey;
+            pushKey(mainKoKey);
+          }
+          if (!r.isSameKeyword && mainEnKey && mainEnKey !== r.queryKeyEn) {
+            fb.enDisplay = mainEn;
+            fb.enKey = mainEnKey;
+            pushKey(mainEnKey);
+          }
+          if (fb.koKey || fb.enKey) {
+            fallbackByAppId.set(r.appid, fb);
+          }
         }
       }
+
+      const resolveRowWithMap = (
+        row: GameDashboardRow,
+        map: Record<string, NaverKeywordApiItem>,
+        finalize: boolean
+      ): GameDashboardRow => {
+        const fb = fallbackByAppId.get(row.appid);
+
+        let koItem = map[row.queryKeyKo];
+        let nextKeywordKo = row.keywordKo;
+        let nextQueryKeyKo = row.queryKeyKo;
+        if (
+          (!koItem || koItem.total === 0) &&
+          fb?.koKey &&
+          map[fb.koKey] &&
+          map[fb.koKey].total > 0
+        ) {
+          koItem = map[fb.koKey];
+          nextKeywordKo = fb.koDisplay || row.keywordKo;
+          nextQueryKeyKo = fb.koKey;
+        }
+
+        let enItem = row.isSameKeyword ? koItem : map[row.queryKeyEn];
+        let nextKeywordEn = row.keywordEn;
+        let nextQueryKeyEn = row.queryKeyEn;
+        if (
+          !row.isSameKeyword &&
+          (!enItem || enItem.total === 0) &&
+          fb?.enKey &&
+          map[fb.enKey] &&
+          map[fb.enKey].total > 0
+        ) {
+          enItem = map[fb.enKey];
+          nextKeywordEn = fb.enDisplay || row.keywordEn;
+          nextQueryKeyEn = fb.enKey;
+        }
+
+        if (!finalize && !koItem && !enItem) return row;
+
+        const nextIsSame = nextQueryKeyKo === nextQueryKeyEn || !nextQueryKeyEn;
+
+        return computeCombinedRow({
+          ...row,
+          keywordKo: nextKeywordKo,
+          keywordEn: nextKeywordEn,
+          queryKeyKo: nextQueryKeyKo,
+          queryKeyEn: nextQueryKeyEn,
+          isSameKeyword: nextIsSame,
+          volumeKo:
+            koItem || finalize
+              ? applyVolumeItem(
+                  { ...row.volumeKo, keyword: nextKeywordKo, queryKey: nextQueryKeyKo },
+                  koItem
+                )
+              : row.volumeKo,
+          volumeEn:
+            enItem || finalize
+              ? applyVolumeItem(
+                  { ...row.volumeEn, keyword: nextKeywordEn, queryKey: nextQueryKeyEn },
+                  nextIsSame ? koItem : enItem
+                )
+              : row.volumeEn,
+        });
+      };
 
       const volumeMap: Record<string, NaverKeywordApiItem> = {};
       let missingApiKeys = false;
@@ -226,24 +326,7 @@ export function DashboardClient() {
           label: "네이버 검색량 조회 중...",
         });
 
-        setRows((prev) =>
-          prev.map((row) => {
-            const koItem = volumeMap[row.queryKeyKo];
-            const enItem = row.isSameKeyword
-              ? koItem
-              : volumeMap[row.queryKeyEn];
-            if (!koItem && !enItem) return row;
-            return computeCombinedRow({
-              ...row,
-              volumeKo: koItem
-                ? applyVolumeItem(row.volumeKo, koItem)
-                : row.volumeKo,
-              volumeEn: enItem
-                ? applyVolumeItem(row.volumeEn, enItem)
-                : row.volumeEn,
-            });
-          })
-        );
+        setRows((prev) => prev.map((row) => resolveRowWithMap(row, volumeMap, false)));
       }
 
       if (activeRequestIdRef.current !== requestId) return;
@@ -256,13 +339,7 @@ export function DashboardClient() {
             volumeEn: { ...row.volumeEn, status: "idle" as const },
           };
         }
-        const koItem = volumeMap[row.queryKeyKo];
-        const enItem = row.isSameKeyword ? koItem : volumeMap[row.queryKeyEn];
-        return computeCombinedRow({
-          ...row,
-          volumeKo: applyVolumeItem(row.volumeKo, koItem),
-          volumeEn: applyVolumeItem(row.volumeEn, enItem),
-        });
+        return resolveRowWithMap(row, volumeMap, true);
       });
 
       const now = Date.now();

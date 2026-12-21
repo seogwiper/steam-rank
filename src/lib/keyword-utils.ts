@@ -13,13 +13,18 @@ const EDITION_PATTERNS: RegExp[] = [
   /\bultimate(?:\s+edition)?\b/gi,
   /\bstandard(?:\s+edition)?\b/gi,
   /\bdefinitive(?:\s+edition)?\b/gi,
-  /\bcomplete(?:\s+edition)?\b/gi,
+  /\bcomplete(?:\s+edition|\s+collection)?\b/gi,
   /\bcollector'?s(?:\s+edition)?\b/gi,
   /\bspecial(?:\s+edition)?\b/gi,
   /\banniversary(?:\s+edition)?\b/gi,
+  /\breloaded(?:\s+edition)?\b/gi,
+  /\bgold(?:\s+edition)?\b/gi,
+  /\bpremium(?:\s+edition|\s+ticket)?\b/gi,
   /\bdirector'?s\s+cut\b/gi,
   /\benhanced(?:\s+edition)?\b/gi,
   /\bremastered\b/gi,
+  /\bclear\s+pass\b/gi,
+  /\bseason\s+pass\b/gi,
   /\bbundle\b/gi,
   /\bpack\b/gi,
   /\b디럭스\s*에디션\b/g,
@@ -32,24 +37,40 @@ const EDITION_PATTERNS: RegExp[] = [
 /**
  * 스팀 게임명을 네이버 검색량 조회용으로 자동 정제합니다.
  * - 상표권 기호 및 특수문자(®, ™, ©, :, -, —, /, · 등) 제거
- * - 불필요한 에디션/부제 키워드(GOTY, Deluxe Edition, Remastered 등) 제거
+ * - 물결 부제(～...～) 및 불필요한 에디션/DLC 키워드 제거
  * - 가독성 있는 UI 표시용 공백 정리 (네이버 API 요청 시에는 toNaverQueryKeyword 사용)
  */
 export function normalizeKeyword(raw: string): string {
   if (!raw) return "";
 
   let cleaned = raw
+    // 일본어/한국어 물결 부제 제거 (예: ～음란 주점의 내기～)
+    .replace(/[～~][^～~]{2,}[～~]/g, " ")
     // 괄호 안의 에디션/연도 부가 정보 제거 (예: (2024), (Deluxe Edition))
-    .replace(/\([^)]*(?:edition|goty|remastered|bundle|enhanced|cut|pack)[^)]*\)/gi, " ")
+    .replace(/\([^)]*(?:edition|goty|remastered|bundle|enhanced|cut|pack|reloaded)[^)]*\)/gi, " ")
     // 상표권 및 주요 특수문자 제거
     .replace(/[®™©]/g, "")
-    .replace(/[:\-—–/·•|!?~_+*[\]{}()<>"'`]/g, " ");
+    .replace(/[:\-—–/·•|!?~～_+*[\]{}()<>"'`]/g, " ");
 
   for (const pattern of EDITION_PATTERNS) {
     cleaned = cleaned.replace(pattern, " ");
   }
 
   return cleaned.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * 부제(`:`, ` - `, `～`)가 붙은 게임명에서 앞쪽 메인 타이틀만 추출합니다.
+ * 예: "일곱 개의 대죄: Origin" -> "일곱 개의 대죄"
+ *     "DJMAX RESPECT V - CLEAR PASS : S21" -> "DJMAX RESPECT V"
+ */
+export function extractMainTitle(raw: string): string {
+  if (!raw) return "";
+  const withoutTilde = raw.replace(/[～~][^～~]{2,}[～~]/g, " ").trim();
+  const splitMatch = withoutTilde.split(/\s*[:—–]\s*|\s+-\s+/);
+  const head = (splitMatch[0] ?? "").trim();
+  const normalized = normalizeKeyword(head);
+  return normalized.length >= 2 ? normalized : "";
 }
 
 /**
@@ -136,9 +157,11 @@ export function findBuiltInAlias(appid: number, nameEn: string): string | null {
   if (byId) return byId.ko;
 
   const normEn = normalizeKeyword(nameEn).toLowerCase();
-  const byName = DEFAULT_KOREAN_ALIASES.find(
-    (item) => normalizeKeyword(item.matchEn).toLowerCase() === normEn
-  );
+  const mainEn = extractMainTitle(nameEn).toLowerCase();
+  const byName = DEFAULT_KOREAN_ALIASES.find((item) => {
+    const target = normalizeKeyword(item.matchEn).toLowerCase();
+    return target === normEn || (mainEn && target === mainEn);
+  });
   return byName ? byName.ko : null;
 }
 
