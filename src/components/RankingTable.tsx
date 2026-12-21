@@ -244,33 +244,8 @@ export function RankingTable({
                               </p>
                             )}
 
-                            {/* Active search keywords pill line */}
-                            {!isEditing ? (
-                              <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
-                                <span
-                                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.2 ${
-                                    row.isCustomAlias
-                                      ? "bg-[#E8F3EB] text-[#4A7856] font-medium"
-                                      : row.isBuiltInAlias
-                                      ? "bg-[#F1ECF9] text-[#6D5899]"
-                                      : "bg-[#F4EFEA] text-[#7D7369]"
-                                  }`}
-                                >
-                                  <span>{row.keywordKo}</span>
-                                  {row.isCustomAlias && (
-                                    <span className="text-[9.5px] opacity-80">수정</span>
-                                  )}
-                                  {!row.isCustomAlias && row.isBuiltInAlias && (
-                                    <span className="text-[9.5px] opacity-80">사전</span>
-                                  )}
-                                </span>
-                                {!row.isSameKeyword && (
-                                  <span className="rounded-full bg-[#F6F2EE] px-2 py-0.2 text-[#8F857B]">
-                                    {row.keywordEn}
-                                  </span>
-                                )}
-                              </div>
-                            ) : (
+                            {/* Inline keyword editor (shown only when pencil icon is clicked) */}
+                            {isEditing && (
                               <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-[#DCE8DF] bg-[#F7FBF8] p-2">
                                 <input
                                   type="text"
