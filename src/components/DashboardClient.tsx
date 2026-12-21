@@ -13,6 +13,7 @@ import {
   extractMainTitle,
   formatNumber,
   getRankDelta,
+  hasHangul,
   resolveGameKeywords,
   toNaverQueryKeyword,
 } from "@/lib/keyword-utils";
@@ -261,22 +262,26 @@ export function DashboardClient() {
         const enList: CandidateEntry[] = [];
 
         // 기본 정제/사전 키워드 우선 등록
-        addCandidate(koList, r.keywordKo);
-        if (!r.isSameKeyword) addCandidate(enList, r.keywordEn);
+        if (r.keywordKo) addCandidate(koList, r.keywordKo);
+        if (r.keywordEn && !r.isSameKeyword) addCandidate(enList, r.keywordEn);
 
         if (!r.isCustomAlias) {
           // AI 추출 후보 추가 (전부 적용)
           const aiEntry = aiCache[r.appid];
           if (aiEntry) {
-            for (const k of aiEntry.ko) addCandidate(koList, k);
-            for (const e of aiEntry.en) addCandidate(enList, e);
+            for (const k of aiEntry.ko) {
+              if (hasHangul(k)) addCandidate(koList, k);
+            }
+            for (const e of aiEntry.en) {
+              if (!hasHangul(e)) addCandidate(enList, e);
+            }
           }
 
           // 부제(:, -, ～) 앞 메인 타이틀 폴백 후보 추가
           const mainKo = extractMainTitle(r.nameKo);
-          if (mainKo) addCandidate(koList, mainKo);
+          if (mainKo && hasHangul(mainKo)) addCandidate(koList, mainKo);
           const mainEn = extractMainTitle(r.nameEn);
-          if (mainEn) addCandidate(enList, mainEn);
+          if (mainEn && !hasHangul(mainEn)) addCandidate(enList, mainEn);
         }
 
         candidatesByAppId.set(r.appid, { ko: koList, en: enList });
@@ -314,12 +319,13 @@ export function DashboardClient() {
         const enItem = bestEn?.item;
         if (!finalize && !koItem && !enItem) return row;
 
-        const nextKeywordKo = bestKo?.entry.display || row.keywordKo;
-        const nextQueryKeyKo = bestKo?.entry.key || row.queryKeyKo;
-        const nextKeywordEn = bestEn?.entry.display || row.keywordEn;
-        const nextQueryKeyEn = bestEn?.entry.key || row.queryKeyEn;
-        const nextIsSame =
-          !nextQueryKeyEn || nextQueryKeyKo === nextQueryKeyEn;
+        const nextKeywordKo = bestKo?.entry.display ?? "";
+        const nextQueryKeyKo = bestKo?.entry.key ?? "";
+        const nextKeywordEn = bestEn?.entry.display ?? "";
+        const nextQueryKeyEn = bestEn?.entry.key ?? "";
+        const nextIsSame = Boolean(
+          nextQueryKeyKo && nextQueryKeyEn && nextQueryKeyKo === nextQueryKeyEn
+        );
 
         return computeCombinedRow({
           ...row,

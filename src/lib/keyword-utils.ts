@@ -165,9 +165,15 @@ export function findBuiltInAlias(appid: number, nameEn: string): string | null {
   return byName ? byName.ko : null;
 }
 
+export function hasHangul(text: string): boolean {
+  return /[가-힣]/.test(text);
+}
+
 /**
  * 우선순위(localStorage 사용자 수정값 > 내장 기본 사전 > 스팀 자동 정제값)에 따라
- * 한글/영문 조회 키워드를 결정하고, 동일 키워드 여부를 판별합니다.
+ * 한글/영문 조회 키워드를 결정합니다.
+ * - 한글이 포함되지 않은 영문 전용 타이틀은 keywordKo를 비우고 keywordEn으로만 분류해
+ *   영문 검색량이 한글명 검색량 컬럼에 잘못 표시되는 현상을 방지합니다.
  */
 export function resolveGameKeywords(
   game: SteamGame,
@@ -187,7 +193,7 @@ export function resolveGameKeywords(
   const normalizedSteamKo = normalizeKeyword(game.nameKo);
   const normalizedSteamEn = normalizeKeyword(game.nameEn);
 
-  let keywordKo: string;
+  let keywordKo = "";
   let isCustomAlias = false;
   let isBuiltInAlias = false;
 
@@ -197,17 +203,17 @@ export function resolveGameKeywords(
   } else if (builtIn) {
     keywordKo = builtIn;
     isBuiltInAlias = true;
-  } else {
-    keywordKo = normalizedSteamKo || normalizedSteamEn;
+  } else if (hasHangul(normalizedSteamKo)) {
+    keywordKo = normalizedSteamKo;
   }
 
   const keywordEn = custom?.keywordEn?.trim()
     ? custom.keywordEn.trim()
-    : normalizedSteamEn || normalizedSteamKo;
+    : normalizedSteamEn || (!hasHangul(normalizedSteamKo) ? normalizedSteamKo : "");
 
   const queryKeyKo = toNaverQueryKeyword(keywordKo);
   const queryKeyEn = toNaverQueryKeyword(keywordEn);
-  const isSameKeyword = queryKeyKo === queryKeyEn || !queryKeyEn;
+  const isSameKeyword = Boolean(queryKeyKo && queryKeyEn && queryKeyKo === queryKeyEn);
 
   return {
     keywordKo,
@@ -224,10 +230,10 @@ export function resolveGameKeywords(
  * 한글/영문 검색량으로부터 중복 합산을 방지한 최종 합산 수치를 계산합니다.
  */
 export function computeCombinedRow(row: GameDashboardRow): GameDashboardRow {
-  const koPc = row.volumeKo.pc;
-  const koMobile = row.volumeKo.mobile;
-  const enPc = row.isSameKeyword ? 0 : row.volumeEn.pc;
-  const enMobile = row.isSameKeyword ? 0 : row.volumeEn.mobile;
+  const koPc = row.queryKeyKo ? row.volumeKo.pc : 0;
+  const koMobile = row.queryKeyKo ? row.volumeKo.mobile : 0;
+  const enPc = row.isSameKeyword || !row.queryKeyEn ? 0 : row.volumeEn.pc;
+  const enMobile = row.isSameKeyword || !row.queryKeyEn ? 0 : row.volumeEn.mobile;
 
   const combinedPc = koPc + enPc;
   const combinedMobile = koMobile + enMobile;
@@ -236,6 +242,10 @@ export function computeCombinedRow(row: GameDashboardRow): GameDashboardRow {
   let dominantLang: GameDashboardRow["dominantLang"] = "none";
   if (row.isSameKeyword) {
     dominantLang = combinedTotal > 0 ? "same" : "none";
+  } else if (row.queryKeyKo && !row.queryKeyEn) {
+    dominantLang = row.volumeKo.total > 0 ? "ko" : "none";
+  } else if (!row.queryKeyKo && row.queryKeyEn) {
+    dominantLang = row.volumeEn.total > 0 ? "en" : "none";
   } else if (row.volumeKo.total > 0 || row.volumeEn.total > 0) {
     dominantLang = row.volumeKo.total >= row.volumeEn.total ? "ko" : "en";
   }

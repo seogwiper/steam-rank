@@ -82,4 +82,6 @@ export const DEFAULT_KOREAN_ALIASES: BuiltInAlias[] = [
   { appid: 264710, matchEn: "Subnautica", ko: "서브노티카" },
   { appid: 1222670, matchEn: "The Sims 4", ko: "심즈4" },
   { appid: 3321460, matchEn: "Crimson Desert", ko: "붉은사막" },
+  { appid: 2868840, matchEn: "Slay the Spire 2", ko: "슬레이더스파이어2" },
+  { appid: 646570, matchEn: "Slay the Spire", ko: "슬레이더스파이어" },
 ];

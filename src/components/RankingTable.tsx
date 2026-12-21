@@ -439,7 +439,9 @@ export function RankingTable({
 
                       {/* Korean Volume */}
                       <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
-                        {isRowRefreshing || row.volumeKo.status === "loading" ? (
+                        {!row.queryKeyKo ? (
+                          <span className="text-[12px] text-[#B5ABA1]">-</span>
+                        ) : isRowRefreshing || row.volumeKo.status === "loading" ? (
                           <Loader2 className="ml-auto h-4 w-4 animate-spin text-[#5A8165]" />
                         ) : (
                           <div>
@@ -458,7 +460,9 @@ export function RankingTable({
 
                       {/* English Volume */}
                       <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
-                        {row.isSameKeyword ? (
+                        {!row.queryKeyEn ? (
+                          <span className="text-[12px] text-[#B5ABA1]">-</span>
+                        ) : row.isSameKeyword ? (
                           <span className="inline-flex whitespace-nowrap rounded-full bg-[#F3EEE8] px-2.5 py-0.5 text-[11px] font-medium text-[#847A70]">
                             동일
                           </span>
