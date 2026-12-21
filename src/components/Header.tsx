@@ -59,7 +59,7 @@ export function Header({
       <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         {/* Left: Brand + Fixed Top 100 Badge */}
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#5A8165] text-white shadow-soft">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#2D5270] text-white shadow-soft">
             <svg
               viewBox="0 0 64 64"
               fill="none"
@@ -70,9 +70,9 @@ export function Header({
                 d="M10.4 35.8L22.2 40.7C23.5 43.3 26.2 45 29.3 45C33.6 45 37.1 41.6 37.2 37.3L45.1 31.6C49.6 31.5 53.2 27.8 53.2 23.2C53.2 18.6 49.4 14.8 44.8 14.8C40.2 14.8 36.4 18.6 36.4 23.2V23.4L30.8 31.5C30.3 31.4 29.8 31.3 29.3 31.3C27.9 31.3 26.6 31.7 25.5 32.4L11.2 26.5C10.4 29.4 10.1 32.6 10.4 35.8Z"
                 fill="currentColor"
               />
-              <circle cx="44.8" cy="23.2" r="4.6" fill="#5A8165" />
+              <circle cx="44.8" cy="23.2" r="4.6" fill="#2D5270" />
               <circle cx="44.8" cy="23.2" r="2.7" fill="currentColor" />
-              <circle cx="29.3" cy="38.2" r="4.2" fill="#5A8165" />
+              <circle cx="29.3" cy="38.2" r="4.2" fill="#2D5270" />
               <circle cx="29.3" cy="38.2" r="2.4" fill="currentColor" />
             </svg>
           </div>

@@ -7,17 +7,17 @@ export const metadata: Metadata = {
     "스팀 한국 최고 인기 게임 차트와 네이버 검색광고 월간 검색량(PC/모바일)을 한눈에 분석하는 대시보드",
   icons: {
     icon: [
-      { url: "/favicon.ico?v=2", sizes: "any" },
-      { url: "/icon-192.png?v=2", type: "image/png", sizes: "192x192" },
+      { url: "/favicon.ico?v=3", sizes: "any" },
+      { url: "/icon-192.png?v=3", type: "image/png", sizes: "192x192" },
     ],
     apple: [
-      { url: "/apple-touch-icon.png?v=2", sizes: "180x180", type: "image/png" },
+      { url: "/apple-touch-icon.png?v=3", sizes: "180x180", type: "image/png" },
     ],
     other: [
       {
         rel: "mask-icon",
-        url: "/safari-pinned-tab.svg?v=2",
-        color: "#5A8165",
+        url: "/safari-pinned-tab.svg?v=3",
+        color: "#2D5270",
       },
     ],
   },
