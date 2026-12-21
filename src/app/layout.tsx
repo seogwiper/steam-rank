@@ -5,6 +5,22 @@ export const metadata: Metadata = {
   title: "Steam Keyword Radar — 스팀 KR 인기 게임 × 네이버 검색량",
   description:
     "스팀 한국 최고 인기 게임 차트와 네이버 검색광고 월간 검색량(PC/모바일)을 한눈에 분석하는 대시보드",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/icon-192.png", type: "image/png", sizes: "192x192" },
+    ],
+    apple: [
+      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+    other: [
+      {
+        rel: "mask-icon",
+        url: "/safari-pinned-tab.svg",
+        color: "#5A8165",
+      },
+    ],
+  },
 };
 
 export default function RootLayout({
