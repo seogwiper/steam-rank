@@ -56,19 +56,19 @@ function SortableHeader({
     <button
       type="button"
       onClick={() => onSort(columnKey)}
-      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-[#EAE1D8] hover:text-[#2C2825] ${
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 transition-colors hover:bg-[#EAE1D8] hover:text-[#2C2825] ${
         align === "right" ? "ml-auto justify-end" : "justify-center"
       } ${isActive ? "font-semibold text-[#2C2825]" : "text-[#847A70]"}`}
     >
       <span>{label}</span>
       {isActive ? (
         sortDir === "asc" ? (
-          <ArrowUp className="h-3 w-3 text-[#5A8165]" />
+          <ArrowUp className="h-3 w-3 shrink-0 text-[#5A8165]" />
         ) : (
-          <ArrowDown className="h-3 w-3 text-[#5A8165]" />
+          <ArrowDown className="h-3 w-3 shrink-0 text-[#5A8165]" />
         )
       ) : (
-        <ArrowUpDown className="h-3 w-3 opacity-40" />
+        <ArrowUpDown className="h-3 w-3 shrink-0 opacity-40" />
       )}
     </button>
   );
@@ -81,11 +81,11 @@ function PcMobileMiniBar({ pc, mobile }: { pc: number; mobile: number }) {
   const mobilePct = 100 - pcPct;
   return (
     <div
-      className="mt-1 flex items-center gap-1.5 text-[10.5px] text-[#948A80] tabular-nums"
+      className="mt-1 flex items-center gap-1.5 whitespace-nowrap text-[10.5px] text-[#948A80] tabular-nums"
       title={`PC ${formatNumber(pc)} (${pcPct}%) · 모바일 ${formatNumber(mobile)} (${mobilePct}%)`}
     >
       <span className="shrink-0">PC {pcPct}%</span>
-      <div className="h-1.5 w-14 overflow-hidden rounded-full bg-[#EFE7DF]">
+      <div className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-[#EFE7DF]">
         <div
           className="h-full rounded-full bg-[#5A8165]"
           style={{ width: `${pcPct}%` }}
@@ -140,7 +140,7 @@ export function RankingTable({
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-[#EAE2DA] bg-[#F5EFEA] text-[12px] font-medium text-[#847A70]">
+              <tr className="border-b border-[#EAE2DA] bg-[#F5EFEA] text-[12px] font-medium text-[#847A70] whitespace-nowrap">
                 <th className="w-10 px-3 py-3 text-center">
                   <button
                     type="button"
@@ -165,7 +165,7 @@ export function RankingTable({
                     align="center"
                   />
                 </th>
-                <th className="min-w-[270px] px-3 py-3 text-center">
+                <th className="min-w-[260px] px-3 py-3 text-center">
                   <SortableHeader
                     label="게임"
                     columnKey="name"
@@ -175,7 +175,7 @@ export function RankingTable({
                     align="center"
                   />
                 </th>
-                <th className="w-[120px] px-3 py-3 text-center">
+                <th className="w-[116px] px-3 py-3 text-center">
                   <SortableHeader
                     label="가격"
                     columnKey="price"
@@ -185,7 +185,7 @@ export function RankingTable({
                     align="center"
                   />
                 </th>
-                <th className="w-[80px] px-2 py-3 text-center">
+                <th className="w-[82px] px-2 py-3 text-center">
                   <SortableHeader
                     label="변동"
                     columnKey="rankDelta"
@@ -205,7 +205,7 @@ export function RankingTable({
                     align="center"
                   />
                 </th>
-                <th className="w-[135px] px-3 py-3 text-right">
+                <th className="w-[140px] px-3 py-3 text-right">
                   <SortableHeader
                     label="한글명 검색량"
                     columnKey="koVolume"
@@ -215,7 +215,7 @@ export function RankingTable({
                     align="right"
                   />
                 </th>
-                <th className="w-[135px] px-3 py-3 text-right">
+                <th className="w-[140px] px-3 py-3 text-right">
                   <SortableHeader
                     label="영문명 검색량"
                     columnKey="enVolume"
@@ -225,7 +225,7 @@ export function RankingTable({
                     align="right"
                   />
                 </th>
-                <th className="w-[170px] px-3 py-3 text-right">
+                <th className="w-[175px] px-3 py-3 text-right">
                   <SortableHeader
                     label="합산 검색량"
                     columnKey="totalVolume"
@@ -235,7 +235,7 @@ export function RankingTable({
                     align="right"
                   />
                 </th>
-                <th className="w-[118px] px-3 py-3 text-center">바로가기</th>
+                <th className="w-[142px] px-3 py-3 text-center">바로가기</th>
               </tr>
             </thead>
 
@@ -384,15 +384,15 @@ export function RankingTable({
                       </td>
 
                       {/* Price & Discount */}
-                      <td className="px-3 py-3 text-center tabular-nums">
+                      <td className="whitespace-nowrap px-3 py-3 text-center tabular-nums">
                         <div className="flex flex-col items-center gap-0.5">
                           {row.discountPercent > 0 && (
-                            <span className="inline-flex rounded-full bg-[#E8F3EB] px-2 py-0.5 text-[11px] font-semibold text-[#477553]">
+                            <span className="inline-flex whitespace-nowrap rounded-full bg-[#E8F3EB] px-2 py-0.5 text-[11px] font-semibold text-[#477553]">
                               -{row.discountPercent}%
                             </span>
                           )}
                           <span
-                            className={`text-[13px] font-semibold ${
+                            className={`whitespace-nowrap text-[13px] font-semibold ${
                               row.isFree ? "text-[#7F756B]" : "text-[#2C2825]"
                             }`}
                           >
@@ -402,19 +402,19 @@ export function RankingTable({
                       </td>
 
                       {/* Rank Change */}
-                      <td className="px-2 py-3 text-center tabular-nums">
+                      <td className="whitespace-nowrap px-2 py-3 text-center tabular-nums">
                         {delta.type === "new" && (
-                          <span className="inline-flex rounded-full bg-[#EBF2FA] px-2 py-0.5 text-[11px] font-semibold text-[#4A739C]">
+                          <span className="inline-flex whitespace-nowrap rounded-full bg-[#EBF2FA] px-2 py-0.5 text-[11px] font-semibold text-[#4A739C]">
                             NEW
                           </span>
                         )}
                         {delta.type === "up" && (
-                          <span className="inline-flex items-center rounded-full bg-[#E8F3EB] px-2 py-0.5 text-[11px] font-semibold text-[#477553]">
+                          <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#E8F3EB] px-2 py-0.5 text-[11px] font-semibold text-[#477553]">
                             ▲ {delta.diff}
                           </span>
                         )}
                         {delta.type === "down" && (
-                          <span className="inline-flex items-center rounded-full bg-[#FCECE8] px-2 py-0.5 text-[11px] font-semibold text-[#C25D4E]">
+                          <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#FCECE8] px-2 py-0.5 text-[11px] font-semibold text-[#C25D4E]">
                             ▼ {delta.diff}
                           </span>
                         )}
@@ -424,12 +424,12 @@ export function RankingTable({
                       </td>
 
                       {/* Consecutive Weeks */}
-                      <td className="px-2 py-3 text-center text-[12.5px] text-[#7A7067] tabular-nums">
+                      <td className="whitespace-nowrap px-2 py-3 text-center text-[12.5px] text-[#7A7067] tabular-nums">
                         {row.consecutiveWeeks}주
                       </td>
 
                       {/* Korean Volume */}
-                      <td className="px-3 py-3 text-right tabular-nums">
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
                         {isRowRefreshing || row.volumeKo.status === "loading" ? (
                           <Loader2 className="ml-auto h-4 w-4 animate-spin text-[#5A8165]" />
                         ) : (
@@ -448,9 +448,9 @@ export function RankingTable({
                       </td>
 
                       {/* English Volume */}
-                      <td className="px-3 py-3 text-right tabular-nums">
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
                         {row.isSameKeyword ? (
-                          <span className="inline-flex rounded-full bg-[#F3EEE8] px-2.5 py-0.5 text-[11px] font-medium text-[#847A70]">
+                          <span className="inline-flex whitespace-nowrap rounded-full bg-[#F3EEE8] px-2.5 py-0.5 text-[11px] font-medium text-[#847A70]">
                             동일
                           </span>
                         ) : isRowRefreshing ||
@@ -472,20 +472,20 @@ export function RankingTable({
                       </td>
 
                       {/* Combined Volume */}
-                      <td className="px-3 py-3 text-right tabular-nums">
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
                         <div className="flex flex-col items-end">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 whitespace-nowrap">
                             {row.dominantLang === "ko" && (
-                              <span className="rounded-full bg-[#F1ECF9] px-1.5 py-0.2 text-[10px] font-semibold text-[#6D5899]">
+                              <span className="shrink-0 whitespace-nowrap rounded-full bg-[#F1ECF9] px-2 py-0.5 text-[10.5px] font-semibold text-[#6D5899]">
                                 한글 우세
                               </span>
                             )}
                             {row.dominantLang === "en" && (
-                              <span className="rounded-full bg-[#EBF2FA] px-1.5 py-0.2 text-[10px] font-semibold text-[#4A739C]">
+                              <span className="shrink-0 whitespace-nowrap rounded-full bg-[#EBF2FA] px-2 py-0.5 text-[10.5px] font-semibold text-[#4A739C]">
                                 영문 우세
                               </span>
                             )}
-                            <span className="text-[14px] font-bold text-[#2C2825]">
+                            <span className="whitespace-nowrap text-[14px] font-bold text-[#2C2825]">
                               {row.combinedTotal === 0 &&
                               row.volumeKo.isUnderTen
                                 ? "< 10"
@@ -500,24 +500,24 @@ export function RankingTable({
                       </td>
 
                       {/* Quick Links */}
-                      <td className="px-3 py-3 text-center">
-                        <div className="inline-flex items-center gap-1">
+                      <td className="whitespace-nowrap px-3 py-3 text-center">
+                        <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
                           <a
                             href={row.storeUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-0.5 rounded-full border border-[#E5DDD5] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#5B534B] transition-colors hover:border-[#C9BDB0] hover:bg-[#FAF6F2]"
+                            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#E5DDD5] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#5B534B] transition-colors hover:border-[#C9BDB0] hover:bg-[#FAF6F2]"
                           >
                             <span>스팀</span>
-                            <ExternalLink className="h-2.5 w-2.5 opacity-60" />
+                            <ExternalLink className="h-2.5 w-2.5 shrink-0 opacity-60" />
                           </a>
                           <a
                             href={naverSearchUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-0.5 rounded-full border border-[#D8E7DC] bg-[#F1F7F2] px-2.5 py-1 text-[11.5px] font-medium text-[#4A7856] transition-colors hover:bg-[#E4F0E7]"
+                            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#D8E7DC] bg-[#F1F7F2] px-2.5 py-1 text-[11.5px] font-medium text-[#4A7856] transition-colors hover:bg-[#E4F0E7]"
                           >
-                            <Search className="h-2.5 w-2.5" />
+                            <Search className="h-2.5 w-2.5 shrink-0" />
                             <span>네이버</span>
                           </a>
                         </div>
