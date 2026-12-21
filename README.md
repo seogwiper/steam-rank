@@ -1,0 +1,27 @@
+# Steam Keyword Radar (`steam-rank`)
+
+스팀 한국(KR) 최고 인기 게임 차트(Top Sellers)와 네이버 검색광고 API 월간 검색량(PC/모바일/합산)을 한눈에 분석·정렬·필터링할 수 있는 독립형 Next.js 대시보드입니다.
+
+## 주요 기능
+- **스팀 KR 인기 차트 자동 병합 (`/api/steam-top`)**: `GetWeeklyTopSellers/v1` API를 한글(`koreana`)·영문(`english`)으로 병렬 호출해 `appid` 기준으로 병합하며, 순위·지난주 변동(`▲`/`▼`/`NEW`)·연속 주(`consecutive_weeks`)·가격/할인율·썸네일을 제공합니다.
+- **네이버 검색광고 API 배치 조회 (`/api/naver-keywords`)**: HMAC-SHA256 Base64 서명, 5개 단위 배치 + 200ms 딜레이 + 1회 자동 재시도, `< 10` 안전 파싱, 중복 키워드 1회 조회 및 이중 합산 방지를 지원합니다.
+- **키워드 정제 & 한글명 커스텀 사전**: `localStorage` 사용자 수정값 > 내장 기본 사전(35종) > 스팀 자동 정제값 우선순위로 조회 키워드를 자동 생성하며, 테이블 행에서 인라인 수정 후 해당 게임 1건만 즉시 재조회할 수 있습니다.
+- **2가지 테이블 보기 모드**: 스팀 차트(`순위 · 게임 · 가격 · 변동 · 주`) 바로 옆에 합산 검색량을 깔끔하게 붙인 **컴팩트 모드(기본)**와 한글/영문/합산을 나눠 보는 **한/영 분리 모드**를 토글할 수 있습니다.
+- **6시간 `localStorage` 캐싱 & CSV/키워드 복사**: 캐시 유효 시 즉시 렌더링하며, 다중 선택 후 키워드 일괄 복사 및 UTF-8 BOM CSV 다운로드를 지원합니다.
+
+## 로컬 실행 방법
+
+```bash
+npm install
+cp .env.local.example .env.local
+# .env.local 파일에 네이버 검색광고 API 키 입력
+npm run dev
+```
+
+## Vercel 배포 (`steam-rank`)
+1. 이 저장소를 GitHub `steam-rank` 레포지토리에 푸시합니다.
+2. Vercel에서 프로젝트를 Import하고 아래 환경 변수를 등록합니다:
+   - `NAVER_AD_API_KEY`
+   - `NAVER_AD_SECRET_KEY`
+   - `NAVER_AD_CUSTOMER_ID`
+3. Deploy를 클릭하면 바로 배포됩니다.
