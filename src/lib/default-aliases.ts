@@ -81,4 +81,5 @@ export const DEFAULT_KOREAN_ALIASES: BuiltInAlias[] = [
   { appid: 550, matchEn: "Left 4 Dead 2", ko: "레프트4데드2" },
   { appid: 264710, matchEn: "Subnautica", ko: "서브노티카" },
   { appid: 1222670, matchEn: "The Sims 4", ko: "심즈4" },
+  { appid: 3321460, matchEn: "Crimson Desert", ko: "붉은사막" },
 ];

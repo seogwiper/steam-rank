@@ -1,0 +1,204 @@
+import { NextRequest, NextResponse } from "next/server";
+import { toNaverQueryKeyword } from "@/lib/keyword-utils";
+
+export const dynamic = "force-dynamic";
+
+interface AiGameInput {
+  appid: number;
+  nameKo: string;
+  nameEn: string;
+}
+
+export interface AiKeywordSuggestion {
+  appid: number;
+  ko: string[];
+  en: string[];
+}
+
+const GEMINI_ENDPOINTS = [
+  "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+  "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent",
+];
+
+function sanitizeCandidate(raw: string, lang: "ko" | "en"): string {
+  if (!raw || typeof raw !== "string") return "";
+  let cleaned = raw
+    .replace(/[®™©:\-—–/·•|!?~～_+*[\]{}()<>"'`.,]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // "붉은사막en", "엘든링kr" 같은 잘못된 언어 접미사 제거
+  cleaned = cleaned.replace(/([가-힣])\s*(?:en|kr|ko)$/i, "$1").trim();
+  // 불필요한 일반 접미사 제거
+  cleaned = cleaned.replace(/\s*(?:게임|스팀|steam|game|download|다운로드)$/i, "").trim();
+
+  if (!cleaned) return "";
+  const key = toNaverQueryKeyword(cleaned);
+  if (key.length < 2 || key.length > 25) return "";
+
+  if (lang === "ko") {
+    // 한글 후보에는 한글이 최소 1자 이상 포함되어야 함 (영문 전용이면 en으로)
+    if (!/[가-힣]/.test(cleaned)) return "";
+  } else {
+    // 영문 후보에는 한글이 섞이면 안 됨
+    if (/[가-힣]/.test(cleaned)) return "";
+  }
+
+  return cleaned;
+}
+
+async function callGemini(apiKey: string, prompt: string): Promise<string> {
+  const body = JSON.stringify({
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: "application/json",
+    },
+  });
+
+  let lastError = "Gemini API 호출 실패";
+
+  for (const endpoint of GEMINI_ENDPOINTS) {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body,
+      cache: "no-store",
+    });
+
+    if (res.ok) {
+      const data = (await res.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+        }>;
+      };
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+      if (text) return text;
+    }
+
+    const errText = await res.text().catch(() => "");
+    lastError = `Gemini API (${res.status}): ${errText.slice(0, 160)}`;
+
+    // 401/403일 경우 다음 게이트웨이(AI Studio <-> Vertex Express)로 자동 폴백
+    if (res.status !== 401 && res.status !== 403) {
+      break;
+    }
+  }
+
+  throw new Error(lastError);
+}
+
+export async function POST(request: NextRequest) {
+  const apiKey = (
+    process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY
+  )?.trim();
+
+  if (!apiKey) {
+    return NextResponse.json(
+      {
+        code: "MISSING_GEMINI_KEY",
+        error: "GEMINI_API_KEY 환경 변수가 설정되지 않았습니다.",
+      },
+      { status: 503 }
+    );
+  }
+
+  let body: { games?: unknown };
+  try {
+    body = (await request.json()) as { games?: unknown };
+  } catch {
+    return NextResponse.json({ error: "잘못된 JSON 요청입니다." }, { status: 400 });
+  }
+
+  if (!Array.isArray(body.games) || body.games.length === 0) {
+    return NextResponse.json({ suggestions: {} });
+  }
+
+  const games: AiGameInput[] = body.games
+    .filter(
+      (g): g is AiGameInput =>
+        Boolean(g) &&
+        typeof (g as AiGameInput).appid === "number" &&
+        typeof (g as AiGameInput).nameEn === "string"
+    )
+    .slice(0, 40);
+
+  if (games.length === 0) {
+    return NextResponse.json({ suggestions: {} });
+  }
+
+  const prompt = `너는 한국 스팀(Steam) 게이머들이 네이버에서 실제로 검색하는 게임 키워드를 추출하는 전문가다.
+아래 게임 목록에 대해 네이버 검색량 조회에 가장 적합한 순수 게임명 후보를 JSON 배열로 반환하라.
+
+규칙 (필수 준수):
+1. 각 항목은 {"appid": 숫자, "ko": ["한글후보1", "한글후보2"], "en": ["영문메인제목"]} 형식으로 출력한다.
+2. "ko" 배열에는 한국 게이머들이 네이버에서 실제로 검색하는 대표 한글명(또는 한글 음차/약칭)을 최대 2개만 넣는다.
+   - 예: "Brick by Brick: Tidy Up the Small Town!" -> ko: ["브릭바이브릭"], en: ["Brick by Brick"]
+   - 예: "Crimson Desert" -> ko: ["붉은사막"], en: ["Crimson Desert"]
+   - 예: "일곱 개의 대죄: Origin" -> ko: ["일곱개의대죄오리진", "일곱개의대죄"], en: ["Seven Deadly Sins Origin"]
+3. "en" 배열에는 부제·에디션·DLC·특수문자를 제거한 순수 영문 메인 타이틀을 최대 1개만 넣는다.
+4. 절대 금지:
+   - 특수문자(:, -, !, ., ', ~) 포함 금지
+   - "en", "kr", "게임", "스팀", "공략", "다운로드" 같은 접미사 추가 절대 금지 (예: "붉은사막en" 금지)
+   - 한글 후보에 영어를 붙이거나, 영문 후보에 한글을 섞지 말 것
+
+입력 게임 목록:
+${JSON.stringify(games)}`;
+
+  try {
+    const rawText = await callGemini(apiKey, prompt);
+    const cleanedJson = rawText
+      .replace(/^```json\s*/i, "")
+      .replace(/^```\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+
+    const parsed = JSON.parse(cleanedJson) as Array<{
+      appid?: number;
+      ko?: string[];
+      en?: string[];
+    }>;
+
+    const suggestions: Record<number, AiKeywordSuggestion> = {};
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (!item || typeof item.appid !== "number") continue;
+        const koList = Array.isArray(item.ko)
+          ? Array.from(
+              new Set(
+                item.ko
+                  .map((s) => sanitizeCandidate(s, "ko"))
+                  .filter(Boolean)
+              )
+            ).slice(0, 2)
+          : [];
+        const enList = Array.isArray(item.en)
+          ? Array.from(
+              new Set(
+                item.en
+                  .map((s) => sanitizeCandidate(s, "en"))
+                  .filter(Boolean)
+              )
+            ).slice(0, 1)
+          : [];
+
+        if (koList.length > 0 || enList.length > 0) {
+          suggestions[item.appid] = {
+            appid: item.appid,
+            ko: koList,
+            en: enList,
+          };
+        }
+      }
+    }
+
+    return NextResponse.json({ suggestions });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "AI 키워드 추출 중 오류가 발생했습니다.";
+    return NextResponse.json({ error: message }, { status: 502 });
+  }
+}

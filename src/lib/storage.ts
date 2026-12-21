@@ -76,3 +76,34 @@ export function saveCustomAliases(aliases: CustomAliasMap): void {
     // Ignore
   }
 }
+
+const AI_CACHE_KEY = "steam_rank_ai_keywords_v1";
+
+export interface CachedAiKeywords {
+  ko: string[];
+  en: string[];
+  updatedAt: number;
+}
+
+export type AiKeywordCacheMap = Record<number, CachedAiKeywords>;
+
+export function loadAiKeywordCache(): AiKeywordCacheMap {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(AI_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as AiKeywordCacheMap;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveAiKeywordCache(cache: AiKeywordCacheMap): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(AI_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // Ignore
+  }
+}

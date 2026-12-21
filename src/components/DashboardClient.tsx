@@ -17,8 +17,10 @@ import {
   toNaverQueryKeyword,
 } from "@/lib/keyword-utils";
 import {
+  loadAiKeywordCache,
   loadCachedDashboard,
   loadCustomAliases,
+  saveAiKeywordCache,
   saveCachedDashboard,
   saveCustomAliases,
 } from "@/lib/storage";
@@ -156,13 +158,86 @@ export function DashboardClient() {
 
       setRows(initialRows);
 
-      const uniqueQueryKeys: string[] = [];
-      const seen = new Set<string>();
-      const fallbackByAppId = new Map<
+      // 1단계: 전체 100개 게임에 대해 AI 키워드 추출 (localStorage 캐시된 appid는 재호출 생략)
+      const aiCache = loadAiKeywordCache();
+      const uncachedForAi = initialRows
+        .filter((r) => !r.isCustomAlias && !aiCache[r.appid])
+        .map((r) => ({
+          appid: r.appid,
+          nameKo: r.nameKo,
+          nameEn: r.nameEn,
+        }));
+
+      if (uncachedForAi.length > 0) {
+        const AI_CHUNK_SIZE = 35;
+        let aiAvailable = true;
+        let aiDone = 0;
+
+        setProgress({
+          current: 0,
+          total: uncachedForAi.length,
+          label: "AI 키워드 정제 중...",
+        });
+
+        for (let i = 0; i < uncachedForAi.length; i += AI_CHUNK_SIZE) {
+          if (activeRequestIdRef.current !== requestId || !aiAvailable) break;
+          const chunk = uncachedForAi.slice(i, i + AI_CHUNK_SIZE);
+          try {
+            const aiRes = await fetch("/api/ai-keywords", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ games: chunk }),
+            });
+            const aiJson = (await aiRes.json()) as {
+              suggestions?: Record<number, { ko: string[]; en: string[] }>;
+              code?: string;
+            };
+
+            if (aiJson.code === "MISSING_GEMINI_KEY") {
+              aiAvailable = false;
+              break;
+            }
+
+            if (aiRes.ok && aiJson.suggestions) {
+              const nowTs = Date.now();
+              for (const g of chunk) {
+                const sug = aiJson.suggestions[g.appid];
+                aiCache[g.appid] = {
+                  ko: sug?.ko ?? [],
+                  en: sug?.en ?? [],
+                  updatedAt: nowTs,
+                };
+              }
+              saveAiKeywordCache(aiCache);
+            }
+          } catch {
+            // AI 일시 오류 시 규칙 기반 조회로 안전하게 폴백
+            break;
+          }
+
+          aiDone = Math.min(uncachedForAi.length, i + chunk.length);
+          setProgress({
+            current: aiDone,
+            total: uncachedForAi.length,
+            label: "AI 키워드 정제 중...",
+          });
+        }
+      }
+
+      if (activeRequestIdRef.current !== requestId) return;
+
+      // 2단계: 게임별 한글/영문 후보 키워드 수집 (중복 제거)
+      interface CandidateEntry {
+        display: string;
+        key: string;
+      }
+      const candidatesByAppId = new Map<
         number,
-        { koDisplay?: string; koKey?: string; enDisplay?: string; enKey?: string }
+        { ko: CandidateEntry[]; en: CandidateEntry[] }
       >();
 
+      const uniqueQueryKeys: string[] = [];
+      const seen = new Set<string>();
       const pushKey = (k: string) => {
         if (k && !seen.has(k)) {
           seen.add(k);
@@ -170,78 +245,81 @@ export function DashboardClient() {
         }
       };
 
+      const addCandidate = (
+        list: CandidateEntry[],
+        display: string
+      ) => {
+        const key = toNaverQueryKeyword(display);
+        if (!key) return;
+        if (list.some((c) => c.key === key)) return;
+        list.push({ display: display.trim(), key });
+        pushKey(key);
+      };
+
       for (const r of initialRows) {
-        pushKey(r.queryKeyKo);
-        if (!r.isSameKeyword) pushKey(r.queryKeyEn);
+        const koList: CandidateEntry[] = [];
+        const enList: CandidateEntry[] = [];
 
-        // 부제(:, -, ～)가 있는 게임은 앞쪽 메인 타이틀을 폴백 후보로 함께 조회
+        // 기본 정제/사전 키워드 우선 등록
+        addCandidate(koList, r.keywordKo);
+        if (!r.isSameKeyword) addCandidate(enList, r.keywordEn);
+
         if (!r.isCustomAlias) {
-          const mainKo = extractMainTitle(r.nameKo);
-          const mainKoKey = toNaverQueryKeyword(mainKo);
-          const mainEn = extractMainTitle(r.nameEn);
-          const mainEnKey = toNaverQueryKeyword(mainEn);
-          const fb: {
-            koDisplay?: string;
-            koKey?: string;
-            enDisplay?: string;
-            enKey?: string;
-          } = {};
+          // AI 추출 후보 추가 (전부 적용)
+          const aiEntry = aiCache[r.appid];
+          if (aiEntry) {
+            for (const k of aiEntry.ko) addCandidate(koList, k);
+            for (const e of aiEntry.en) addCandidate(enList, e);
+          }
 
-          if (mainKoKey && mainKoKey !== r.queryKeyKo) {
-            fb.koDisplay = mainKo;
-            fb.koKey = mainKoKey;
-            pushKey(mainKoKey);
-          }
-          if (!r.isSameKeyword && mainEnKey && mainEnKey !== r.queryKeyEn) {
-            fb.enDisplay = mainEn;
-            fb.enKey = mainEnKey;
-            pushKey(mainEnKey);
-          }
-          if (fb.koKey || fb.enKey) {
-            fallbackByAppId.set(r.appid, fb);
+          // 부제(:, -, ～) 앞 메인 타이틀 폴백 후보 추가
+          const mainKo = extractMainTitle(r.nameKo);
+          if (mainKo) addCandidate(koList, mainKo);
+          const mainEn = extractMainTitle(r.nameEn);
+          if (mainEn) addCandidate(enList, mainEn);
+        }
+
+        candidatesByAppId.set(r.appid, { ko: koList, en: enList });
+      }
+
+      const pickBestCandidate = (
+        list: CandidateEntry[],
+        map: Record<string, NaverKeywordApiItem>
+      ): { entry: CandidateEntry; item?: NaverKeywordApiItem } | null => {
+        if (list.length === 0) return null;
+        let bestEntry = list[0];
+        let bestItem = map[bestEntry.key];
+
+        for (let i = 1; i < list.length; i++) {
+          const entry = list[i];
+          const item = map[entry.key];
+          if (item && item.total > (bestItem?.total ?? 0)) {
+            bestEntry = entry;
+            bestItem = item;
           }
         }
-      }
+        return { entry: bestEntry, item: bestItem };
+      };
 
       const resolveRowWithMap = (
         row: GameDashboardRow,
         map: Record<string, NaverKeywordApiItem>,
         finalize: boolean
       ): GameDashboardRow => {
-        const fb = fallbackByAppId.get(row.appid);
+        const cands = candidatesByAppId.get(row.appid);
+        const bestKo = cands ? pickBestCandidate(cands.ko, map) : null;
+        const bestEn = cands ? pickBestCandidate(cands.en, map) : null;
 
-        let koItem = map[row.queryKeyKo];
-        let nextKeywordKo = row.keywordKo;
-        let nextQueryKeyKo = row.queryKeyKo;
-        if (
-          (!koItem || koItem.total === 0) &&
-          fb?.koKey &&
-          map[fb.koKey] &&
-          map[fb.koKey].total > 0
-        ) {
-          koItem = map[fb.koKey];
-          nextKeywordKo = fb.koDisplay || row.keywordKo;
-          nextQueryKeyKo = fb.koKey;
-        }
-
-        let enItem = row.isSameKeyword ? koItem : map[row.queryKeyEn];
-        let nextKeywordEn = row.keywordEn;
-        let nextQueryKeyEn = row.queryKeyEn;
-        if (
-          !row.isSameKeyword &&
-          (!enItem || enItem.total === 0) &&
-          fb?.enKey &&
-          map[fb.enKey] &&
-          map[fb.enKey].total > 0
-        ) {
-          enItem = map[fb.enKey];
-          nextKeywordEn = fb.enDisplay || row.keywordEn;
-          nextQueryKeyEn = fb.enKey;
-        }
-
+        const koItem = bestKo?.item;
+        const enItem = bestEn?.item;
         if (!finalize && !koItem && !enItem) return row;
 
-        const nextIsSame = nextQueryKeyKo === nextQueryKeyEn || !nextQueryKeyEn;
+        const nextKeywordKo = bestKo?.entry.display || row.keywordKo;
+        const nextQueryKeyKo = bestKo?.entry.key || row.queryKeyKo;
+        const nextKeywordEn = bestEn?.entry.display || row.keywordEn;
+        const nextQueryKeyEn = bestEn?.entry.key || row.queryKeyEn;
+        const nextIsSame =
+          !nextQueryKeyEn || nextQueryKeyKo === nextQueryKeyEn;
 
         return computeCombinedRow({
           ...row,
@@ -253,14 +331,22 @@ export function DashboardClient() {
           volumeKo:
             koItem || finalize
               ? applyVolumeItem(
-                  { ...row.volumeKo, keyword: nextKeywordKo, queryKey: nextQueryKeyKo },
+                  {
+                    ...row.volumeKo,
+                    keyword: nextKeywordKo,
+                    queryKey: nextQueryKeyKo,
+                  },
                   koItem
                 )
               : row.volumeKo,
           volumeEn:
             enItem || finalize
               ? applyVolumeItem(
-                  { ...row.volumeEn, keyword: nextKeywordEn, queryKey: nextQueryKeyEn },
+                  {
+                    ...row.volumeEn,
+                    keyword: nextKeywordEn,
+                    queryKey: nextQueryKeyEn,
+                  },
                   nextIsSame ? koItem : enItem
                 )
               : row.volumeEn,
