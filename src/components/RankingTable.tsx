@@ -138,10 +138,22 @@ export function RankingTable({
     <div className="relative">
       <div className="overflow-hidden rounded-2xl border border-[#EAE2DA] bg-white shadow-card">
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left">
+          <table className="w-full min-w-[1160px] table-fixed border-collapse text-left">
+            <colgroup>
+              <col className="w-[40px]" />
+              <col className="w-[68px]" />
+              <col />
+              <col className="w-[112px]" />
+              <col className="w-[78px]" />
+              <col className="w-[64px]" />
+              <col className="w-[138px]" />
+              <col className="w-[138px]" />
+              <col className="w-[176px]" />
+              <col className="w-[154px]" />
+            </colgroup>
             <thead>
               <tr className="border-b border-[#EAE2DA] bg-[#F5EFEA] text-[12px] font-medium text-[#847A70] whitespace-nowrap">
-                <th className="w-10 px-3 py-3 text-center">
+                <th className="px-2 py-3 text-center">
                   <button
                     type="button"
                     aria-label="전체 선택"
@@ -155,7 +167,7 @@ export function RankingTable({
                     {allSelected && <Check className="h-3 w-3 stroke-[3]" />}
                   </button>
                 </th>
-                <th className="w-16 px-2 py-3 text-center">
+                <th className="px-1 py-3 text-center">
                   <SortableHeader
                     label="순위"
                     columnKey="steamRank"
@@ -165,7 +177,7 @@ export function RankingTable({
                     align="center"
                   />
                 </th>
-                <th className="min-w-[260px] px-3 py-3 text-center">
+                <th className="px-3 py-3 text-center">
                   <SortableHeader
                     label="게임"
                     columnKey="name"
@@ -175,7 +187,7 @@ export function RankingTable({
                     align="center"
                   />
                 </th>
-                <th className="w-[116px] px-3 py-3 text-center">
+                <th className="px-2 py-3 text-center">
                   <SortableHeader
                     label="가격"
                     columnKey="price"
@@ -185,7 +197,7 @@ export function RankingTable({
                     align="center"
                   />
                 </th>
-                <th className="w-[82px] px-2 py-3 text-center">
+                <th className="px-1 py-3 text-center">
                   <SortableHeader
                     label="변동"
                     columnKey="rankDelta"
@@ -195,7 +207,7 @@ export function RankingTable({
                     align="center"
                   />
                 </th>
-                <th className="w-[68px] px-2 py-3 text-center">
+                <th className="px-1 py-3 text-center">
                   <SortableHeader
                     label="주"
                     columnKey="consecutiveWeeks"
@@ -205,7 +217,7 @@ export function RankingTable({
                     align="center"
                   />
                 </th>
-                <th className="w-[140px] px-3 py-3 text-right">
+                <th className="px-3 py-3 text-right">
                   <SortableHeader
                     label="한글명 검색량"
                     columnKey="koVolume"
@@ -215,7 +227,7 @@ export function RankingTable({
                     align="right"
                   />
                 </th>
-                <th className="w-[140px] px-3 py-3 text-right">
+                <th className="px-3 py-3 text-right">
                   <SortableHeader
                     label="영문명 검색량"
                     columnKey="enVolume"
@@ -225,7 +237,7 @@ export function RankingTable({
                     align="right"
                   />
                 </th>
-                <th className="w-[175px] px-3 py-3 text-right">
+                <th className="px-3 py-3 text-right">
                   <SortableHeader
                     label="합산 검색량"
                     columnKey="totalVolume"
@@ -235,7 +247,7 @@ export function RankingTable({
                     align="right"
                   />
                 </th>
-                <th className="w-[142px] px-3 py-3 text-center">바로가기</th>
+                <th className="px-2 py-3 text-center">바로가기</th>
               </tr>
             </thead>
 
@@ -317,8 +329,11 @@ export function RankingTable({
                           </a>
 
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="truncate text-[13.5px] font-semibold text-[#2C2825]">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                title={row.nameKo}
+                                className="truncate text-[13.5px] font-semibold text-[#2C2825]"
+                              >
                                 {row.nameKo}
                               </span>
 
@@ -333,12 +348,6 @@ export function RankingTable({
                                 </button>
                               )}
                             </div>
-
-                            {row.nameEn !== row.nameKo && (
-                              <p className="truncate text-[11.5px] text-[#968C82]">
-                                {row.nameEn}
-                              </p>
-                            )}
 
                             {isEditing && (
                               <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-[#DCE8DF] bg-[#F7FBF8] p-2">
