@@ -74,6 +74,43 @@ async function fetchNaverBatch(
       return fetchNaverBatch(batchKeys, apiKey, secretKey, customerId, attempt + 1);
     }
 
+    if (res.status === 400) {
+      // If a multi-keyword batch has 1 invalid keyword (e.g. 11001), retry each keyword individually
+      if (batchKeys.length > 1) {
+        const fallbackMap = new Map<string, NaverKeywordApiItem>();
+        for (const singleKey of batchKeys) {
+          await sleep(BATCH_DELAY_MS);
+          const singleRes = await fetchNaverBatch(
+            [singleKey],
+            apiKey,
+            secretKey,
+            customerId,
+            0
+          );
+          for (const [k, v] of singleRes.entries()) {
+            fallbackMap.set(k, v);
+          }
+        }
+        return fallbackMap;
+      }
+
+      // Single keyword still rejected by Naver -> gracefully return < 10 instead of failing
+      const fallbackMap = new Map<string, NaverKeywordApiItem>();
+      for (const key of batchKeys) {
+        fallbackMap.set(key, {
+          queryKey: key,
+          pc: 0,
+          mobile: 0,
+          total: 0,
+          pcDisplay: "< 10",
+          mobileDisplay: "< 10",
+          isUnderTen: true,
+          found: false,
+        });
+      }
+      return fallbackMap;
+    }
+
     if (!res.ok) {
       const errorText = await res.text().catch(() => "");
       throw new Error(

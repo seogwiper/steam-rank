@@ -54,10 +54,25 @@ export function normalizeKeyword(raw: string): string {
 }
 
 /**
- * 네이버 검색광고 API(`/keywordstool`) 규칙에 맞춰 모든 공백을 제거하고 대문자로 통일합니다.
+ * 네이버 검색광고 API(`/keywordstool`) 규칙에 맞춰
+ * 한글·영문(ASCII)·숫자만 남기고 모든 공백 및 특수문자(., ', &, 악센트 등)를 제거합니다.
+ * (네이버 API는 허용되지 않은 문자가 하나라도 포함되면 11001 BAD_REQUEST를 반환함)
  */
 export function toNaverQueryKeyword(keyword: string): string {
-  return keyword.replace(/\s+/g, "").trim().toUpperCase();
+  if (!keyword) return "";
+  return keyword
+    .replace(/Ⅰ/g, "1")
+    .replace(/Ⅱ/g, "2")
+    .replace(/Ⅲ/g, "3")
+    .replace(/Ⅳ/g, "4")
+    .replace(/Ⅴ/g, "5")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "") // 라틴 악센트 기호 제거 (é -> e)
+    .normalize("NFC") // 한글 음절 원복
+    .replace(/[^가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9]/g, "")
+    .trim()
+    .toUpperCase()
+    .slice(0, 30);
 }
 
 /**
