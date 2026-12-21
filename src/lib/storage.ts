@@ -78,6 +78,7 @@ export function saveCustomAliases(aliases: CustomAliasMap): void {
 }
 
 const AI_CACHE_KEY = "steam_rank_ai_keywords_v1";
+export const AI_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 export interface CachedAiKeywords {
   ko: string[];
@@ -87,13 +88,36 @@ export interface CachedAiKeywords {
 
 export type AiKeywordCacheMap = Record<number, CachedAiKeywords>;
 
-export function loadAiKeywordCache(): AiKeywordCacheMap {
+export function loadAiKeywordCache(
+  ttlMs: number = AI_CACHE_TTL_MS
+): AiKeywordCacheMap {
   if (typeof window === "undefined") return {};
   try {
     const raw = window.localStorage.getItem(AI_CACHE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as AiKeywordCacheMap;
-    return parsed && typeof parsed === "object" ? parsed : {};
+    if (!parsed || typeof parsed !== "object") return {};
+
+    const now = Date.now();
+    const valid: AiKeywordCacheMap = {};
+    let pruned = false;
+
+    for (const [key, entry] of Object.entries(parsed)) {
+      if (
+        entry &&
+        typeof entry.updatedAt === "number" &&
+        now - entry.updatedAt <= ttlMs
+      ) {
+        valid[Number(key)] = entry;
+      } else {
+        pruned = true;
+      }
+    }
+
+    if (pruned) {
+      saveAiKeywordCache(valid);
+    }
+    return valid;
   } catch {
     return {};
   }

@@ -35,7 +35,17 @@ const EDITION_PATTERNS: RegExp[] = [
 ];
 
 /**
+ * 전각 영문/숫자(０-９, Ａ-Ｚ, ａ-ｚ)를 반각으로 변환합니다. (예: 진격의거인３ -> 진격의거인3)
+ */
+export function toHalfWidthAscii(text: string): string {
+  return text.replace(/[\uFF01-\uFF5E]/g, (ch) =>
+    String.fromCharCode(ch.charCodeAt(0) - 0xfee0)
+  );
+}
+
+/**
  * 스팀 게임명을 네이버 검색량 조회용으로 자동 정제합니다.
+ * - 전각 숫자/영문 반각 변환
  * - 상표권 기호 및 특수문자(®, ™, ©, :, -, —, /, · 등) 제거
  * - 물결 부제(～...～) 및 불필요한 에디션/DLC 키워드 제거
  * - 가독성 있는 UI 표시용 공백 정리 (네이버 API 요청 시에는 toNaverQueryKeyword 사용)
@@ -43,7 +53,7 @@ const EDITION_PATTERNS: RegExp[] = [
 export function normalizeKeyword(raw: string): string {
   if (!raw) return "";
 
-  let cleaned = raw
+  let cleaned = toHalfWidthAscii(raw)
     // 일본어/한국어 물결 부제 제거 (예: ～음란 주점의 내기～)
     .replace(/[～~][^～~]{2,}[～~]/g, " ")
     // 괄호 안의 에디션/연도 부가 정보 제거 (예: (2024), (Deluxe Edition))
@@ -66,7 +76,9 @@ export function normalizeKeyword(raw: string): string {
  */
 export function extractMainTitle(raw: string): string {
   if (!raw) return "";
-  const withoutTilde = raw.replace(/[～~][^～~]{2,}[～~]/g, " ").trim();
+  const withoutTilde = toHalfWidthAscii(raw)
+    .replace(/[～~][^～~]{2,}[～~]/g, " ")
+    .trim();
   const splitMatch = withoutTilde.split(/\s*[:—–]\s*|\s+-\s+/);
   const head = (splitMatch[0] ?? "").trim();
   const normalized = normalizeKeyword(head);
@@ -74,13 +86,45 @@ export function extractMainTitle(raw: string): string {
 }
 
 /**
+ * 한영 혼용 타이틀(예: "슬롯바운드 SLOTBOUND", "STALZONE 스탈존")에서
+ * 영문 3글자 이상 단어 블록을 떼어내고 순수 한글(+숫자/짧은 약어) 타이틀만 추출합니다.
+ */
+export function extractKoreanOnly(raw: string): string {
+  const norm = normalizeKeyword(raw);
+  if (!/[가-힣]/.test(norm)) return "";
+  if (!/[a-zA-Z]{3,}/.test(norm)) return norm;
+
+  const koOnly = norm
+    .replace(/\b[a-zA-Z]{3,}\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return /[가-힣]/.test(koOnly) && koOnly.length >= 2 ? koOnly : "";
+}
+
+/**
+ * 한영 혼용 타이틀(예: "슬롯바운드 SLOTBOUND", "STALZONE 스탈존")에서
+ * 한글 블록을 떼어내고 순수 영문(+숫자) 타이틀만 추출합니다.
+ */
+export function extractEnglishOnly(raw: string): string {
+  const norm = normalizeKeyword(raw);
+  if (!/[a-zA-Z]{2,}/.test(norm)) return "";
+  if (!/[가-힣]/.test(norm)) return norm;
+
+  const enOnly = norm
+    .replace(/[가-힣ㄱ-ㅎㅏ-ㅣ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return /[a-zA-Z]{2,}/.test(enOnly) ? enOnly : "";
+}
+
+/**
  * 네이버 검색광고 API(`/keywordstool`) 규칙에 맞춰
- * 한글·영문(ASCII)·숫자만 남기고 모든 공백 및 특수문자(., ', &, 악센트 등)를 제거합니다.
+ * 전각 숫자/영문을 반각 변환하고 한글·영문(ASCII)·숫자만 남깁니다.
  * (네이버 API는 허용되지 않은 문자가 하나라도 포함되면 11001 BAD_REQUEST를 반환함)
  */
 export function toNaverQueryKeyword(keyword: string): string {
   if (!keyword) return "";
-  return keyword
+  return toHalfWidthAscii(keyword)
     .replace(/Ⅰ/g, "1")
     .replace(/Ⅱ/g, "2")
     .replace(/Ⅲ/g, "3")
@@ -204,12 +248,17 @@ export function resolveGameKeywords(
     keywordKo = builtIn;
     isBuiltInAlias = true;
   } else if (hasHangul(normalizedSteamKo)) {
-    keywordKo = normalizedSteamKo;
+    keywordKo = extractKoreanOnly(game.nameKo) || normalizedSteamKo;
   }
+
+  const cleanSteamEn = extractEnglishOnly(game.nameEn) || normalizedSteamEn;
+  const fallbackEnFromKo = extractEnglishOnly(game.nameKo);
 
   const keywordEn = custom?.keywordEn?.trim()
     ? custom.keywordEn.trim()
-    : normalizedSteamEn || (!hasHangul(normalizedSteamKo) ? normalizedSteamKo : "");
+    : !hasHangul(cleanSteamEn) && cleanSteamEn
+    ? cleanSteamEn
+    : fallbackEnFromKo;
 
   const queryKeyKo = toNaverQueryKeyword(keywordKo);
   const queryKeyEn = toNaverQueryKeyword(keywordEn);

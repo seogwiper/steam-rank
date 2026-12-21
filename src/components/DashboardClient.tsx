@@ -361,6 +361,7 @@ export function DashboardClient() {
 
       const volumeMap: Record<string, NaverKeywordApiItem> = {};
       let missingApiKeys = false;
+      let failedChunks = 0;
 
       setProgress({
         current: 0,
@@ -372,37 +373,37 @@ export function DashboardClient() {
         if (activeRequestIdRef.current !== requestId) return;
 
         const chunk = uniqueQueryKeys.slice(i, i + NAVER_CLIENT_CHUNK_SIZE);
-        const naverRes = await fetch("/api/naver-keywords", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ keywords: chunk }),
-        });
-
-        const naverJson = (await naverRes.json()) as {
-          results?: Record<string, NaverKeywordApiItem>;
-          code?: string;
-          error?: string;
-        };
-
-        if (naverJson.code === "MISSING_API_KEYS") {
-          missingApiKeys = true;
-          setErrorBanner({
-            type: "missing_keys",
-            message:
-              naverJson.error ||
-              "네이버 검색광고 API 키(.env.local 또는 Vercel 환경 변수)가 아직 설정되지 않았습니다.",
+        try {
+          const naverRes = await fetch("/api/naver-keywords", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ keywords: chunk }),
           });
-          break;
-        }
 
-        if (!naverRes.ok) {
-          throw new Error(
-            naverJson.error || "네이버 검색량 조회에 실패했습니다."
-          );
-        }
+          const naverJson = (await naverRes.json()) as {
+            results?: Record<string, NaverKeywordApiItem>;
+            code?: string;
+            error?: string;
+          };
 
-        if (naverJson.results) {
-          Object.assign(volumeMap, naverJson.results);
+          if (naverJson.code === "MISSING_API_KEYS") {
+            missingApiKeys = true;
+            setErrorBanner({
+              type: "missing_keys",
+              message:
+                naverJson.error ||
+                "네이버 검색광고 API 키(.env.local 또는 Vercel 환경 변수)가 아직 설정되지 않았습니다.",
+            });
+            break;
+          }
+
+          if (!naverRes.ok) {
+            failedChunks += 1;
+          } else if (naverJson.results) {
+            Object.assign(volumeMap, naverJson.results);
+          }
+        } catch {
+          failedChunks += 1;
         }
 
         const completedGames = Math.min(
@@ -418,7 +419,9 @@ export function DashboardClient() {
           label: "네이버 검색량 조회 중...",
         });
 
-        setRows((prev) => prev.map((row) => resolveRowWithMap(row, volumeMap, false)));
+        setRows((prev) =>
+          prev.map((row) => resolveRowWithMap(row, volumeMap, false))
+        );
       }
 
       if (activeRequestIdRef.current !== requestId) return;
@@ -439,12 +442,18 @@ export function DashboardClient() {
       setUpdatedAt(now);
 
       if (!missingApiKeys) {
-        saveCachedDashboard({
-          limit: FIXED_LIMIT,
-          updatedAt: now,
-          rows: finalRows,
-          isDemo: false,
-        });
+        if (failedChunks === 0) {
+          saveCachedDashboard({
+            limit: FIXED_LIMIT,
+            updatedAt: now,
+            rows: finalRows,
+            isDemo: false,
+          });
+        } else {
+          showToast(
+            `일부 배치(${failedChunks}건)가 지연되어 건너뛰었습니다. 필요 시 해당 행 연필 아이콘으로 재조회할 수 있어요.`
+          );
+        }
       }
     } catch (err) {
       if (activeRequestIdRef.current !== requestId) return;
@@ -459,7 +468,7 @@ export function DashboardClient() {
         setProgress(null);
       }
     }
-  }, []);
+  }, [showToast]);
 
   // Initial mount: hydrate aliases and check 6-hour Top 100 cache
   useEffect(() => {
@@ -797,6 +806,7 @@ export function DashboardClient() {
 
         <RankingTable
           rows={filteredRows}
+          isLoading={isLoading}
           sortKey={sortKey}
           sortDir={sortDir}
           onHeaderSort={handleSortChange}

@@ -43,138 +43,162 @@ async function fetchNaverBatch(
   batchKeys: string[],
   apiKey: string,
   secretKey: string,
-  customerId: string,
-  attempt = 0
+  customerId: string
 ): Promise<Map<string, NaverKeywordApiItem>> {
-  const timestamp = String(Date.now());
-  const signature = createNaverSignature(
-    timestamp,
-    "GET",
-    KEYWORD_TOOL_PATH,
-    secretKey
-  );
-
   const hintKeywords = batchKeys.join(",");
   const url = `${NAVER_AD_BASE_URL}${KEYWORD_TOOL_PATH}?hintKeywords=${encodeURIComponent(
     hintKeywords
   )}&showDetail=1`;
 
-  try {
-    const res = await fetch(url, {
-      method: "GET",
-      headers: {
-        "X-Timestamp": timestamp,
-        "X-API-KEY": apiKey,
-        "X-Customer": customerId,
-        "X-Signature": signature,
-      },
-      cache: "no-store",
-    });
+  let res: Response | null = null;
+  let lastError: Error | null = null;
 
-    if (res.status === 429 && attempt < MAX_RETRIES) {
-      const backoffMs = 800 * (attempt + 1);
-      await sleep(backoffMs);
-      return fetchNaverBatch(batchKeys, apiKey, secretKey, customerId, attempt + 1);
-    }
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    const timestamp = String(Date.now());
+    const signature = createNaverSignature(
+      timestamp,
+      "GET",
+      KEYWORD_TOOL_PATH,
+      secretKey
+    );
 
-    if (res.status >= 500 && attempt < 2) {
-      await sleep(BATCH_DELAY_MS * 2);
-      return fetchNaverBatch(batchKeys, apiKey, secretKey, customerId, attempt + 1);
-    }
-
-    if (res.status === 400) {
-      // If a multi-keyword batch has 1 invalid keyword (e.g. 11001), retry each keyword individually
-      if (batchKeys.length > 1) {
-        const fallbackMap = new Map<string, NaverKeywordApiItem>();
-        for (const singleKey of batchKeys) {
-          await sleep(BATCH_DELAY_MS);
-          const singleRes = await fetchNaverBatch(
-            [singleKey],
-            apiKey,
-            secretKey,
-            customerId,
-            0
-          );
-          for (const [k, v] of singleRes.entries()) {
-            fallbackMap.set(k, v);
-          }
-        }
-        return fallbackMap;
+    try {
+      res = await fetch(url, {
+        method: "GET",
+        headers: {
+          "X-Timestamp": timestamp,
+          "X-API-KEY": apiKey,
+          "X-Customer": customerId,
+          "X-Signature": signature,
+        },
+        cache: "no-store",
+      });
+    } catch (networkErr) {
+      lastError =
+        networkErr instanceof Error
+          ? networkErr
+          : new Error("네트워크 연결 오류");
+      if (attempt < 2) {
+        await sleep(BATCH_DELAY_MS * 2);
+        continue;
       }
-
-      // Single keyword still rejected by Naver -> gracefully return < 10 instead of failing
-      const fallbackMap = new Map<string, NaverKeywordApiItem>();
-      for (const key of batchKeys) {
-        fallbackMap.set(key, {
-          queryKey: key,
-          pc: 0,
-          mobile: 0,
-          total: 0,
-          pcDisplay: "< 10",
-          mobileDisplay: "< 10",
-          isUnderTen: true,
-          found: false,
-        });
-      }
-      return fallbackMap;
+      throw lastError;
     }
 
-    if (!res.ok) {
+    if (res.status === 429) {
+      if (attempt < MAX_RETRIES) {
+        await sleep(800 * (attempt + 1));
+        continue;
+      }
+      const errorText = await res.text().catch(() => "");
+      throw new Error(
+        `네이버 검색광고 API 오류 (429): ${errorText.slice(0, 160)}`
+      );
+    }
+
+    if (res.status >= 500) {
+      if (attempt < 2) {
+        await sleep(BATCH_DELAY_MS * 2);
+        continue;
+      }
       const errorText = await res.text().catch(() => "");
       throw new Error(
         `네이버 검색광고 API 오류 (${res.status}): ${errorText.slice(0, 160)}`
       );
     }
 
-    const data = (await res.json()) as NaverKeywordToolResponse;
-    const list = data.keywordList ?? [];
+    break;
+  }
 
-    const exactMap = new Map<string, NaverKeywordApiItem>();
-    const requestedSet = new Set(batchKeys);
+  if (!res) {
+    throw lastError ?? new Error("네이버 검색광고 API 응답이 없습니다.");
+  }
 
-    for (const item of list) {
-      const normalizedRel = toNaverQueryKeyword(item.relKeyword ?? "");
-      if (!normalizedRel || !requestedSet.has(normalizedRel)) continue;
+  if (res.status === 400) {
+    // If a multi-keyword batch has 1 invalid keyword (e.g. 11001), retry each keyword individually
+    if (batchKeys.length > 1) {
+      const fallbackMap = new Map<string, NaverKeywordApiItem>();
+      for (const singleKey of batchKeys) {
+        await sleep(BATCH_DELAY_MS);
+        const singleRes = await fetchNaverBatch(
+          [singleKey],
+          apiKey,
+          secretKey,
+          customerId
+        );
+        for (const [k, v] of singleRes.entries()) {
+          fallbackMap.set(k, v);
+        }
+      }
+      return fallbackMap;
+    }
 
-      const pcParsed = parseNaverCount(item.monthlyPcQcCnt);
-      const mobileParsed = parseNaverCount(item.monthlyMobileQcCnt);
-
-      exactMap.set(normalizedRel, {
-        queryKey: normalizedRel,
-        pc: pcParsed.numeric,
-        mobile: mobileParsed.numeric,
-        total: pcParsed.numeric + mobileParsed.numeric,
-        pcDisplay: pcParsed.display,
-        mobileDisplay: mobileParsed.display,
-        isUnderTen: pcParsed.isUnderTen && mobileParsed.isUnderTen,
-        found: true,
+    // Single keyword still rejected by Naver -> gracefully return < 10 instead of failing
+    const fallbackMap = new Map<string, NaverKeywordApiItem>();
+    for (const key of batchKeys) {
+      fallbackMap.set(key, {
+        queryKey: key,
+        pc: 0,
+        mobile: 0,
+        total: 0,
+        pcDisplay: "< 10",
+        mobileDisplay: "< 10",
+        isUnderTen: true,
+        found: false,
       });
     }
-
-    // Fill missing keys so caller always receives deterministic entries
-    for (const key of batchKeys) {
-      if (!exactMap.has(key)) {
-        exactMap.set(key, {
-          queryKey: key,
-          pc: 0,
-          mobile: 0,
-          total: 0,
-          pcDisplay: "< 10",
-          mobileDisplay: "< 10",
-          isUnderTen: true,
-          found: false,
-        });
-      }
-    }
-
-    return exactMap;
-  } catch (err) {
-    if (attempt < 1) {
-      await sleep(BATCH_DELAY_MS * 2);
-      return fetchNaverBatch(batchKeys, apiKey, secretKey, customerId, attempt + 1);
-    }
-    throw err;
+    return fallbackMap;
   }
+
+  if (!res.ok) {
+    const errorText = await res.text().catch(() => "");
+    throw new Error(
+      `네이버 검색광고 API 오류 (${res.status}): ${errorText.slice(0, 160)}`
+    );
+  }
+
+  const data = (await res.json()) as NaverKeywordToolResponse;
+  const list = data.keywordList ?? [];
+
+  const exactMap = new Map<string, NaverKeywordApiItem>();
+  const requestedSet = new Set(batchKeys);
+
+  for (const item of list) {
+    const normalizedRel = toNaverQueryKeyword(item.relKeyword ?? "");
+    if (!normalizedRel || !requestedSet.has(normalizedRel)) continue;
+
+    const pcParsed = parseNaverCount(item.monthlyPcQcCnt);
+    const mobileParsed = parseNaverCount(item.monthlyMobileQcCnt);
+
+    exactMap.set(normalizedRel, {
+      queryKey: normalizedRel,
+      pc: pcParsed.numeric,
+      mobile: mobileParsed.numeric,
+      total: pcParsed.numeric + mobileParsed.numeric,
+      pcDisplay: pcParsed.display,
+      mobileDisplay: mobileParsed.display,
+      isUnderTen: pcParsed.isUnderTen && mobileParsed.isUnderTen,
+      found: true,
+    });
+  }
+
+  // Fill missing keys so caller always receives deterministic entries
+  for (const key of batchKeys) {
+    if (!exactMap.has(key)) {
+      exactMap.set(key, {
+        queryKey: key,
+        pc: 0,
+        mobile: 0,
+        total: 0,
+        pcDisplay: "< 10",
+        mobileDisplay: "< 10",
+        isUnderTen: true,
+        found: false,
+      });
+    }
+  }
+
+  return exactMap;
 }
 
 export async function POST(request: NextRequest) {

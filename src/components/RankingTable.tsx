@@ -19,6 +19,7 @@ import type { GameDashboardRow, SortDirection, SortKey } from "@/lib/types";
 
 interface RankingTableProps {
   rows: GameDashboardRow[];
+  isLoading: boolean;
   sortKey: SortKey;
   sortDir: SortDirection;
   onHeaderSort: (key: SortKey) => void;
@@ -98,6 +99,7 @@ function PcMobileMiniBar({ pc, mobile }: { pc: number; mobile: number }) {
 
 export function RankingTable({
   rows,
+  isLoading,
   sortKey,
   sortDir,
   onHeaderSort,
@@ -258,12 +260,23 @@ export function RankingTable({
                     colSpan={10}
                     className="px-6 py-16 text-center text-[#93897F]"
                   >
-                    <p className="text-[14px] font-semibold text-[#564F48]">
-                      조건에 맞는 게임이 없어요.
-                    </p>
-                    <p className="mt-1 text-[12.5px]">
-                      필터나 검색어를 조정해 보세요.
-                    </p>
+                    {isLoading ? (
+                      <div className="flex flex-col items-center gap-2.5">
+                        <Loader2 className="h-5 w-5 animate-spin text-[#5A8165]" />
+                        <p className="text-[13.5px] font-medium text-[#564F48]">
+                          스팀 KR Top 100 차트를 불러오는 중...
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        <p className="text-[14px] font-semibold text-[#564F48]">
+                          조건에 맞는 게임이 없어요.
+                        </p>
+                        <p className="mt-1 text-[12.5px]">
+                          검색어를 조정해 보세요.
+                        </p>
+                      </>
+                    )}
                   </td>
                 </tr>
               ) : (
