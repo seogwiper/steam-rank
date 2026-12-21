@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, SlidersHorizontal, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import type { SortKey, VolumeTierFilter } from "@/lib/types";
 
 interface FilterBarProps {
@@ -57,17 +57,40 @@ export function FilterBar({
       aria-label="필터 및 정렬 컨트롤"
       className="flex flex-col gap-3 rounded-2xl border border-[#EAE2DA] bg-white/85 px-4 py-3.5 shadow-soft backdrop-blur-sm"
     >
-      {/* Row 1: Quick Toggles + Sort + Search */}
+      {/* Row 1: Sort Pill Buttons + Search */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* Quick filter toggles matching reference pill style */}
+          <span className="mr-1 text-[12px] font-medium text-[#8C8278]">
+            정렬
+          </span>
+          {SORT_OPTIONS.map((opt) => {
+            const active = sortKey === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => onSortChange(opt.value)}
+                className={`rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-all ${
+                  active
+                    ? "bg-[#5A8165] text-white shadow-soft"
+                    : "border border-[#E6DED6] bg-[#FAF7F4] text-[#665D54] hover:border-[#D5C9BD] hover:bg-white"
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+
+          <span className="mx-1 hidden h-4 w-px bg-[#E5DDD4] sm:inline-block" />
+
+          {/* Quick filter toggles */}
           <button
             type="button"
             onClick={onToggleDiscount}
             className={`rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-all ${
               onlyDiscount
-                ? "bg-[#5A8165] text-white shadow-soft"
-                : "border border-[#E6DED6] bg-[#FAF7F4] text-[#665D54] hover:border-[#D5C9BD] hover:bg-white"
+                ? "bg-[#2C2825] text-white shadow-soft"
+                : "border border-[#E6DED6] bg-white text-[#665D54] hover:border-[#D5C9BD] hover:bg-[#FAF7F4]"
             }`}
           >
             할인 중만
@@ -78,8 +101,8 @@ export function FilterBar({
             onClick={onToggleNew}
             className={`rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-all ${
               onlyNew
-                ? "bg-[#5A8165] text-white shadow-soft"
-                : "border border-[#E6DED6] bg-[#FAF7F4] text-[#665D54] hover:border-[#D5C9BD] hover:bg-white"
+                ? "bg-[#2C2825] text-white shadow-soft"
+                : "border border-[#E6DED6] bg-white text-[#665D54] hover:border-[#D5C9BD] hover:bg-[#FAF7F4]"
             }`}
           >
             신규 진입(NEW)만
@@ -90,31 +113,12 @@ export function FilterBar({
             onClick={onToggleExcludeFree}
             className={`rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-all ${
               excludeFree
-                ? "bg-[#5A8165] text-white shadow-soft"
-                : "border border-[#E6DED6] bg-[#FAF7F4] text-[#665D54] hover:border-[#D5C9BD] hover:bg-white"
+                ? "bg-[#2C2825] text-white shadow-soft"
+                : "border border-[#E6DED6] bg-white text-[#665D54] hover:border-[#D5C9BD] hover:bg-[#FAF7F4]"
             }`}
           >
             무료 게임 제외
           </button>
-
-          <span className="mx-1 hidden h-4 w-px bg-[#E5DDD4] sm:inline-block" />
-
-          {/* Sort select */}
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-[#E6DED6] bg-white px-3 py-1.5 text-[12.5px] text-[#5B534B]">
-            <SlidersHorizontal className="h-3.5 w-3.5 text-[#8A8076]" />
-            <select
-              aria-label="정렬 기준"
-              value={sortKey}
-              onChange={(e) => onSortChange(e.target.value as SortKey)}
-              className="bg-transparent font-medium text-[#2C2825] outline-none cursor-pointer"
-            >
-              {SORT_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
         </div>
 
         {/* Right: Search input */}
