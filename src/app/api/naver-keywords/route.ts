@@ -4,11 +4,12 @@ import { parseNaverCount, toNaverQueryKeyword } from "@/lib/keyword-utils";
 import type { NaverKeywordApiItem } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "icn1";
 
 const NAVER_AD_BASE_URL = "https://api.searchad.naver.com";
 const KEYWORD_TOOL_PATH = "/keywordstool";
 const BATCH_SIZE = 5;
-const BATCH_DELAY_MS = 200;
+const BATCH_DELAY_MS = 110;
 
 interface NaverRawKeywordEntry {
   relKeyword?: string;

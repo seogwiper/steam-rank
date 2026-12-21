@@ -36,7 +36,7 @@ import type {
 } from "@/lib/types";
 
 const FIXED_LIMIT = 100 as const;
-const NAVER_CLIENT_CHUNK_SIZE = 5;
+const NAVER_CLIENT_CHUNK_SIZE = 20;
 
 function defaultDirectionFor(key: SortKey): SortDirection {
   if (key === "steamRank" || key === "name") return "asc";
@@ -171,58 +171,58 @@ export function DashboardClient() {
 
       if (uncachedForAi.length > 0) {
         const AI_CHUNK_SIZE = 35;
-        let aiAvailable = true;
-        let aiDone = 0;
+        const aiChunks: Array<typeof uncachedForAi> = [];
+        for (let i = 0; i < uncachedForAi.length; i += AI_CHUNK_SIZE) {
+          aiChunks.push(uncachedForAi.slice(i, i + AI_CHUNK_SIZE));
+        }
 
+        let aiDone = 0;
         setProgress({
           current: 0,
           total: uncachedForAi.length,
           label: "AI 키워드 정제 중...",
         });
 
-        for (let i = 0; i < uncachedForAi.length; i += AI_CHUNK_SIZE) {
-          if (activeRequestIdRef.current !== requestId || !aiAvailable) break;
-          const chunk = uncachedForAi.slice(i, i + AI_CHUNK_SIZE);
-          try {
-            const aiRes = await fetch("/api/ai-keywords", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ games: chunk }),
-            });
-            const aiJson = (await aiRes.json()) as {
-              suggestions?: Record<number, { ko: string[]; en: string[] }>;
-              code?: string;
-            };
+        await Promise.all(
+          aiChunks.map(async (chunk) => {
+            if (activeRequestIdRef.current !== requestId) return;
+            try {
+              const aiRes = await fetch("/api/ai-keywords", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ games: chunk }),
+              });
+              const aiJson = (await aiRes.json()) as {
+                suggestions?: Record<number, { ko: string[]; en: string[] }>;
+                code?: string;
+              };
 
-            if (aiJson.code === "MISSING_GEMINI_KEY") {
-              aiAvailable = false;
-              break;
-            }
-
-            if (aiRes.ok && aiJson.suggestions) {
-              const nowTs = Date.now();
-              for (const g of chunk) {
-                const sug = aiJson.suggestions[g.appid];
-                aiCache[g.appid] = {
-                  ko: sug?.ko ?? [],
-                  en: sug?.en ?? [],
-                  updatedAt: nowTs,
-                };
+              if (aiRes.ok && aiJson.suggestions) {
+                const nowTs = Date.now();
+                for (const g of chunk) {
+                  const sug = aiJson.suggestions[g.appid];
+                  aiCache[g.appid] = {
+                    ko: sug?.ko ?? [],
+                    en: sug?.en ?? [],
+                    updatedAt: nowTs,
+                  };
+                }
+                saveAiKeywordCache(aiCache);
               }
-              saveAiKeywordCache(aiCache);
+            } catch {
+              // AI 일시 오류 시 규칙 기반 조회로 안전하게 폴백
+            } finally {
+              aiDone = Math.min(uncachedForAi.length, aiDone + chunk.length);
+              if (activeRequestIdRef.current === requestId) {
+                setProgress({
+                  current: aiDone,
+                  total: uncachedForAi.length,
+                  label: "AI 키워드 정제 중...",
+                });
+              }
             }
-          } catch {
-            // AI 일시 오류 시 규칙 기반 조회로 안전하게 폴백
-            break;
-          }
-
-          aiDone = Math.min(uncachedForAi.length, i + chunk.length);
-          setProgress({
-            current: aiDone,
-            total: uncachedForAi.length,
-            label: "AI 키워드 정제 중...",
-          });
-        }
+          })
+        );
       }
 
       if (activeRequestIdRef.current !== requestId) return;

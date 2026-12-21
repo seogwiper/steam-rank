@@ -15,8 +15,6 @@ export type SortKey =
   | "mobileVolume"
   | "discountPercent";
 
-export type TableColumnMode = "compact" | "split";
-
 export interface SteamGame {
   rank: number;
   lastWeekRank: number; // 0 means NEW entry (not in last week's chart)

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { SteamGame, TopLimit } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "icn1";
 
 interface SteamApiAssetInfo {
   asset_url_format?: string;

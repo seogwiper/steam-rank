@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { toNaverQueryKeyword } from "@/lib/keyword-utils";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "icn1";
 
 interface AiGameInput {
   appid: number;
