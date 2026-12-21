@@ -9,7 +9,8 @@ export const preferredRegion = "icn1";
 const NAVER_AD_BASE_URL = "https://api.searchad.naver.com";
 const KEYWORD_TOOL_PATH = "/keywordstool";
 const BATCH_SIZE = 5;
-const BATCH_DELAY_MS = 110;
+const BATCH_DELAY_MS = 260;
+const MAX_RETRIES = 3;
 
 interface NaverRawKeywordEntry {
   relKeyword?: string;
@@ -70,8 +71,14 @@ async function fetchNaverBatch(
       cache: "no-store",
     });
 
-    if ((res.status === 429 || res.status >= 500) && attempt < 1) {
-      await sleep(BATCH_DELAY_MS * 3);
+    if (res.status === 429 && attempt < MAX_RETRIES) {
+      const backoffMs = 800 * (attempt + 1);
+      await sleep(backoffMs);
+      return fetchNaverBatch(batchKeys, apiKey, secretKey, customerId, attempt + 1);
+    }
+
+    if (res.status >= 500 && attempt < 2) {
+      await sleep(BATCH_DELAY_MS * 2);
       return fetchNaverBatch(batchKeys, apiKey, secretKey, customerId, attempt + 1);
     }
 
