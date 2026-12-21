@@ -16,11 +16,10 @@ import {
   getRankDelta,
   getVolumeTierLabel,
 } from "@/lib/keyword-utils";
-import type { GameDashboardRow, TableColumnMode } from "@/lib/types";
+import type { GameDashboardRow } from "@/lib/types";
 
 interface RankingTableProps {
   rows: GameDashboardRow[];
-  columnMode: TableColumnMode;
   selectedAppIds: Set<number>;
   onToggleSelect: (appid: number) => void;
   onToggleSelectAll: () => void;
@@ -76,7 +75,6 @@ function PcMobileMiniBar({ pc, mobile }: { pc: number; mobile: number }) {
 
 export function RankingTable({
   rows,
-  columnMode,
   selectedAppIds,
   onToggleSelect,
   onToggleSelectAll,
@@ -137,18 +135,9 @@ export function RankingTable({
                 <th className="w-[74px] px-2 py-3 text-center">변동</th>
                 <th className="w-[62px] px-2 py-3 text-center">주</th>
 
-                {columnMode === "split" ? (
-                  <>
-                    <th className="w-[135px] px-3 py-3 text-right">한글명 검색량</th>
-                    <th className="w-[135px] px-3 py-3 text-right">영문명 검색량</th>
-                    <th className="w-[170px] px-3 py-3 text-right">합산 검색량</th>
-                  </>
-                ) : (
-                  <th className="w-[235px] px-3 py-3 text-right">
-                    네이버 월간 검색량
-                  </th>
-                )}
-
+                <th className="w-[135px] px-3 py-3 text-right">한글명 검색량</th>
+                <th className="w-[135px] px-3 py-3 text-right">영문명 검색량</th>
+                <th className="w-[175px] px-3 py-3 text-right">합산 검색량</th>
                 <th className="w-[118px] px-3 py-3 text-center">바로가기</th>
               </tr>
             </thead>
@@ -157,7 +146,7 @@ export function RankingTable({
               {rows.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={columnMode === "split" ? 10 : 8}
+                    colSpan={10}
                     className="px-6 py-16 text-center text-[#93897F]"
                   >
                     <p className="text-[14px] font-semibold text-[#564F48]">
@@ -369,129 +358,77 @@ export function RankingTable({
                         {row.consecutiveWeeks}주
                       </td>
 
-                      {/* Naver Search Volume (Compact vs Split) */}
-                      {columnMode === "split" ? (
-                        <>
-                          {/* Korean Volume */}
-                          <td className="px-3 py-3 text-right tabular-nums">
-                            {isRowRefreshing || row.volumeKo.status === "loading" ? (
-                              <Loader2 className="ml-auto h-4 w-4 animate-spin text-[#5A8165]" />
-                            ) : (
-                              <div>
-                                <p className="font-semibold text-[#2C2825]">
-                                  {row.volumeKo.isUnderTen
-                                    ? "< 10"
-                                    : formatNumber(row.volumeKo.total)}
-                                </p>
-                                <p className="text-[11px] text-[#968C82]">
-                                  PC {row.volumeKo.pcDisplay} · M{" "}
-                                  {row.volumeKo.mobileDisplay}
-                                </p>
-                              </div>
-                            )}
-                          </td>
+                      {/* Korean Volume */}
+                      <td className="px-3 py-3 text-right tabular-nums">
+                        {isRowRefreshing || row.volumeKo.status === "loading" ? (
+                          <Loader2 className="ml-auto h-4 w-4 animate-spin text-[#5A8165]" />
+                        ) : (
+                          <div>
+                            <p className="font-semibold text-[#2C2825]">
+                              {row.volumeKo.isUnderTen
+                                ? "< 10"
+                                : formatNumber(row.volumeKo.total)}
+                            </p>
+                            <p className="text-[11px] text-[#968C82]">
+                              PC {row.volumeKo.pcDisplay} · M{" "}
+                              {row.volumeKo.mobileDisplay}
+                            </p>
+                          </div>
+                        )}
+                      </td>
 
-                          {/* English Volume */}
-                          <td className="px-3 py-3 text-right tabular-nums">
-                            {row.isSameKeyword ? (
-                              <span className="inline-flex rounded-full bg-[#F3EEE8] px-2.5 py-0.5 text-[11px] font-medium text-[#847A70]">
-                                동일
+                      {/* English Volume */}
+                      <td className="px-3 py-3 text-right tabular-nums">
+                        {row.isSameKeyword ? (
+                          <span className="inline-flex rounded-full bg-[#F3EEE8] px-2.5 py-0.5 text-[11px] font-medium text-[#847A70]">
+                            동일
+                          </span>
+                        ) : isRowRefreshing ||
+                          row.volumeEn.status === "loading" ? (
+                          <Loader2 className="ml-auto h-4 w-4 animate-spin text-[#5A8165]" />
+                        ) : (
+                          <div>
+                            <p className="font-semibold text-[#4B453F]">
+                              {row.volumeEn.isUnderTen
+                                ? "< 10"
+                                : formatNumber(row.volumeEn.total)}
+                            </p>
+                            <p className="text-[11px] text-[#968C82]">
+                              PC {row.volumeEn.pcDisplay} · M{" "}
+                              {row.volumeEn.mobileDisplay}
+                            </p>
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Combined Volume */}
+                      <td className="px-3 py-3 text-right tabular-nums">
+                        <div className="flex flex-col items-end">
+                          <div className="flex items-center gap-1.5">
+                            {row.dominantLang === "ko" && (
+                              <span className="rounded-full bg-[#F1ECF9] px-1.5 py-0.2 text-[10px] font-semibold text-[#6D5899]">
+                                한글 우세
                               </span>
-                            ) : isRowRefreshing ||
-                              row.volumeEn.status === "loading" ? (
-                              <Loader2 className="ml-auto h-4 w-4 animate-spin text-[#5A8165]" />
-                            ) : (
-                              <div>
-                                <p className="font-semibold text-[#4B453F]">
-                                  {row.volumeEn.isUnderTen
-                                    ? "< 10"
-                                    : formatNumber(row.volumeEn.total)}
-                                </p>
-                                <p className="text-[11px] text-[#968C82]">
-                                  PC {row.volumeEn.pcDisplay} · M{" "}
-                                  {row.volumeEn.mobileDisplay}
-                                </p>
-                              </div>
                             )}
-                          </td>
-
-                          {/* Combined Volume */}
-                          <td className="px-3 py-3 text-right tabular-nums">
-                            <div className="flex flex-col items-end">
-                              <div className="flex items-center gap-1.5">
-                                <TierBadge total={row.combinedTotal} />
-                                <span className="text-[14px] font-bold text-[#2C2825]">
-                                  {row.combinedTotal === 0 &&
-                                  row.volumeKo.isUnderTen
-                                    ? "< 10"
-                                    : formatNumber(row.combinedTotal)}
-                                </span>
-                              </div>
-                              <PcMobileMiniBar
-                                pc={row.combinedPc}
-                                mobile={row.combinedMobile}
-                              />
-                            </div>
-                          </td>
-                        </>
-                      ) : (
-                        /* Compact Steam-faithful column: Combined + Ko/En breakdown in 2 tidy lines */
-                        <td className="px-3 py-3 text-right tabular-nums">
-                          {isRowRefreshing || row.volumeKo.status === "loading" ? (
-                            <div className="flex items-center justify-end gap-1.5 text-[12px] text-[#8E847A]">
-                              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#5A8165]" />
-                              <span>조회 중</span>
-                            </div>
-                          ) : (
-                            <div className="flex flex-col items-end">
-                              <div className="flex items-center gap-1.5">
-                                {row.dominantLang === "ko" && (
-                                  <span className="rounded-full bg-[#F1ECF9] px-1.5 py-0.2 text-[10px] font-semibold text-[#6D5899]">
-                                    한글 우세
-                                  </span>
-                                )}
-                                {row.dominantLang === "en" && (
-                                  <span className="rounded-full bg-[#EBF2FA] px-1.5 py-0.2 text-[10px] font-semibold text-[#4A739C]">
-                                    영문 우세
-                                  </span>
-                                )}
-                                <TierBadge total={row.combinedTotal} />
-                                <span className="text-[14.5px] font-bold text-[#2C2825]">
-                                  {row.combinedTotal === 0 &&
-                                  row.volumeKo.isUnderTen
-                                    ? "< 10"
-                                    : formatNumber(row.combinedTotal)}
-                                </span>
-                              </div>
-
-                              <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#8E847A]">
-                                <span>
-                                  한{" "}
-                                  {row.volumeKo.isUnderTen
-                                    ? "<10"
-                                    : formatNumber(row.volumeKo.total)}
-                                </span>
-                                <span className="text-[#D2C7BC]">·</span>
-                                {row.isSameKeyword ? (
-                                  <span className="text-[#A0968C]">영 동일</span>
-                                ) : (
-                                  <span>
-                                    영{" "}
-                                    {row.volumeEn.isUnderTen
-                                      ? "<10"
-                                      : formatNumber(row.volumeEn.total)}
-                                  </span>
-                                )}
-                              </div>
-
-                              <PcMobileMiniBar
-                                pc={row.combinedPc}
-                                mobile={row.combinedMobile}
-                              />
-                            </div>
-                          )}
-                        </td>
-                      )}
+                            {row.dominantLang === "en" && (
+                              <span className="rounded-full bg-[#EBF2FA] px-1.5 py-0.2 text-[10px] font-semibold text-[#4A739C]">
+                                영문 우세
+                              </span>
+                            )}
+                            <TierBadge total={row.combinedTotal} />
+                            <span className="text-[14px] font-bold text-[#2C2825]">
+                              {row.combinedTotal === 0 &&
+                              row.volumeKo.isUnderTen
+                                ? "< 10"
+                                : formatNumber(row.combinedTotal)}
+                            </span>
+                          </div>
+                          <PcMobileMiniBar
+                            pc={row.combinedPc}
+                            mobile={row.combinedMobile}
+                          />
+                        </div>
+                      </td>
 
                       {/* Quick Links */}
                       <td className="px-3 py-3 text-center">

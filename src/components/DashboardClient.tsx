@@ -6,7 +6,6 @@ import { AliasModal } from "./AliasModal";
 import { FilterBar } from "./FilterBar";
 import { Header } from "./Header";
 import { RankingTable } from "./RankingTable";
-import { SummaryCards } from "./SummaryCards";
 import { buildDemoRows } from "@/lib/demo-data";
 import {
   buildCsvContent,
@@ -30,7 +29,6 @@ import type {
   NaverKeywordApiItem,
   SortKey,
   SteamGame,
-  TableColumnMode,
   TopLimit,
   VolumeTierFilter,
 } from "@/lib/types";
@@ -91,7 +89,6 @@ export function DashboardClient() {
   const [onlyNew, setOnlyNew] = useState(false);
   const [excludeFree, setExcludeFree] = useState(false);
   const [volumeTier, setVolumeTier] = useState<VolumeTierFilter>("all");
-  const [columnMode, setColumnMode] = useState<TableColumnMode>("compact");
   const [searchQuery, setSearchQuery] = useState("");
 
   // Selection, modal, inline refresh, toast
@@ -606,9 +603,6 @@ export function DashboardClient() {
           </div>
         )}
 
-        {/* 4 Summary Cards */}
-        <SummaryCards rows={rows} />
-
         {/* Filter & Sort Controls */}
         <FilterBar
           sortKey={sortKey}
@@ -621,8 +615,6 @@ export function DashboardClient() {
           onToggleExcludeFree={() => setExcludeFree((v) => !v)}
           volumeTier={volumeTier}
           onVolumeTierChange={setVolumeTier}
-          columnMode={columnMode}
-          onColumnModeChange={setColumnMode}
           searchQuery={searchQuery}
           onSearchQueryChange={setSearchQuery}
           filteredCount={filteredRows.length}
@@ -632,7 +624,6 @@ export function DashboardClient() {
         {/* Main Ranking Table */}
         <RankingTable
           rows={filteredRows}
-          columnMode={columnMode}
           selectedAppIds={selectedAppIds}
           onToggleSelect={handleToggleSelect}
           onToggleSelectAll={handleToggleSelectAll}

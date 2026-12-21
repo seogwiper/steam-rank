@@ -1,11 +1,7 @@
 "use client";
 
-import { Columns2, LayoutList, Search, SlidersHorizontal, X } from "lucide-react";
-import type {
-  SortKey,
-  TableColumnMode,
-  VolumeTierFilter,
-} from "@/lib/types";
+import { Search, SlidersHorizontal, X } from "lucide-react";
+import type { SortKey, VolumeTierFilter } from "@/lib/types";
 
 interface FilterBarProps {
   sortKey: SortKey;
@@ -18,8 +14,6 @@ interface FilterBarProps {
   onToggleExcludeFree: () => void;
   volumeTier: VolumeTierFilter;
   onVolumeTierChange: (tier: VolumeTierFilter) => void;
-  columnMode: TableColumnMode;
-  onColumnModeChange: (mode: TableColumnMode) => void;
   searchQuery: string;
   onSearchQueryChange: (q: string) => void;
   filteredCount: number;
@@ -53,8 +47,6 @@ export function FilterBar({
   onToggleExcludeFree,
   volumeTier,
   onVolumeTierChange,
-  columnMode,
-  onColumnModeChange,
   searchQuery,
   onSearchQueryChange,
   filteredCount,
@@ -125,41 +117,8 @@ export function FilterBar({
           </div>
         </div>
 
-        {/* Right: View mode toggle + Search input */}
+        {/* Right: Search input */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Compact Steam style vs Split 한/영 style */}
-          <div
-            className="inline-flex rounded-full border border-[#E6DED6] bg-[#F7F3EE] p-0.5 text-[12px]"
-            role="group"
-            aria-label="테이블 보기 모드"
-          >
-            <button
-              type="button"
-              onClick={() => onColumnModeChange("compact")}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium transition-all ${
-                columnMode === "compact"
-                  ? "bg-white text-[#2C2825] shadow-soft"
-                  : "text-[#80766C] hover:text-[#4E4842]"
-              }`}
-              title="스팀 차트 + 합산 검색량 컴팩트 보기"
-            >
-              <LayoutList className="h-3.5 w-3.5" />
-              <span>컴팩트</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onColumnModeChange("split")}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium transition-all ${
-                columnMode === "split"
-                  ? "bg-white text-[#2C2825] shadow-soft"
-                  : "text-[#80766C] hover:text-[#4E4842]"
-              }`}
-              title="한글명 · 영문명 · 합산 검색량 분리 보기"
-            >
-              <Columns2 className="h-3.5 w-3.5" />
-              <span>한/영 분리</span>
-            </button>
-          </div>
 
           {/* Search input matching reference rounded search bar */}
           <div className="relative">
