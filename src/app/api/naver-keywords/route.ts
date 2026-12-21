@@ -1,0 +1,210 @@
+import crypto from "crypto";
+import { NextRequest, NextResponse } from "next/server";
+import { parseNaverCount, toNaverQueryKeyword } from "@/lib/keyword-utils";
+import type { NaverKeywordApiItem } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+const NAVER_AD_BASE_URL = "https://api.searchad.naver.com";
+const KEYWORD_TOOL_PATH = "/keywordstool";
+const BATCH_SIZE = 5;
+const BATCH_DELAY_MS = 200;
+
+interface NaverRawKeywordEntry {
+  relKeyword?: string;
+  monthlyPcQcCnt?: number | string;
+  monthlyMobileQcCnt?: number | string;
+}
+
+interface NaverKeywordToolResponse {
+  keywordList?: NaverRawKeywordEntry[];
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function createNaverSignature(
+  timestamp: string,
+  method: string,
+  uri: string,
+  secretKey: string
+): string {
+  const message = `${timestamp}.${method}.${uri}`;
+  return crypto
+    .createHmac("sha256", secretKey)
+    .update(message)
+    .digest("base64");
+}
+
+async function fetchNaverBatch(
+  batchKeys: string[],
+  apiKey: string,
+  secretKey: string,
+  customerId: string,
+  attempt = 0
+): Promise<Map<string, NaverKeywordApiItem>> {
+  const timestamp = String(Date.now());
+  const signature = createNaverSignature(
+    timestamp,
+    "GET",
+    KEYWORD_TOOL_PATH,
+    secretKey
+  );
+
+  const hintKeywords = batchKeys.join(",");
+  const url = `${NAVER_AD_BASE_URL}${KEYWORD_TOOL_PATH}?hintKeywords=${encodeURIComponent(
+    hintKeywords
+  )}&showDetail=1`;
+
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      headers: {
+        "X-Timestamp": timestamp,
+        "X-API-KEY": apiKey,
+        "X-Customer": customerId,
+        "X-Signature": signature,
+      },
+      cache: "no-store",
+    });
+
+    if ((res.status === 429 || res.status >= 500) && attempt < 1) {
+      await sleep(BATCH_DELAY_MS * 3);
+      return fetchNaverBatch(batchKeys, apiKey, secretKey, customerId, attempt + 1);
+    }
+
+    if (!res.ok) {
+      const errorText = await res.text().catch(() => "");
+      throw new Error(
+        `네이버 검색광고 API 오류 (${res.status}): ${errorText.slice(0, 160)}`
+      );
+    }
+
+    const data = (await res.json()) as NaverKeywordToolResponse;
+    const list = data.keywordList ?? [];
+
+    const exactMap = new Map<string, NaverKeywordApiItem>();
+    const requestedSet = new Set(batchKeys);
+
+    for (const item of list) {
+      const normalizedRel = toNaverQueryKeyword(item.relKeyword ?? "");
+      if (!normalizedRel || !requestedSet.has(normalizedRel)) continue;
+
+      const pcParsed = parseNaverCount(item.monthlyPcQcCnt);
+      const mobileParsed = parseNaverCount(item.monthlyMobileQcCnt);
+
+      exactMap.set(normalizedRel, {
+        queryKey: normalizedRel,
+        pc: pcParsed.numeric,
+        mobile: mobileParsed.numeric,
+        total: pcParsed.numeric + mobileParsed.numeric,
+        pcDisplay: pcParsed.display,
+        mobileDisplay: mobileParsed.display,
+        isUnderTen: pcParsed.isUnderTen && mobileParsed.isUnderTen,
+        found: true,
+      });
+    }
+
+    // Fill missing keys so caller always receives deterministic entries
+    for (const key of batchKeys) {
+      if (!exactMap.has(key)) {
+        exactMap.set(key, {
+          queryKey: key,
+          pc: 0,
+          mobile: 0,
+          total: 0,
+          pcDisplay: "< 10",
+          mobileDisplay: "< 10",
+          isUnderTen: true,
+          found: false,
+        });
+      }
+    }
+
+    return exactMap;
+  } catch (err) {
+    if (attempt < 1) {
+      await sleep(BATCH_DELAY_MS * 2);
+      return fetchNaverBatch(batchKeys, apiKey, secretKey, customerId, attempt + 1);
+    }
+    throw err;
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const apiKey = process.env.NAVER_AD_API_KEY?.trim();
+  const secretKey = process.env.NAVER_AD_SECRET_KEY?.trim();
+  const customerId = process.env.NAVER_AD_CUSTOMER_ID?.trim();
+
+  if (!apiKey || !secretKey || !customerId) {
+    return NextResponse.json(
+      {
+        code: "MISSING_API_KEYS",
+        error:
+          "네이버 검색광고 API 환경 변수(NAVER_AD_API_KEY, NAVER_AD_SECRET_KEY, NAVER_AD_CUSTOMER_ID)가 설정되지 않았습니다.",
+      },
+      { status: 503 }
+    );
+  }
+
+  let body: { keywords?: unknown };
+  try {
+    body = (await request.json()) as { keywords?: unknown };
+  } catch {
+    return NextResponse.json(
+      { error: "유효한 JSON 요청 본문이 필요합니다." },
+      { status: 400 }
+    );
+  }
+
+  if (!Array.isArray(body.keywords)) {
+    return NextResponse.json(
+      { error: "keywords 배열이 필요합니다." },
+      { status: 400 }
+    );
+  }
+
+  // Deduplicate & strip spaces for Naver API compatibility
+  const uniqueKeys: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of body.keywords) {
+    if (typeof raw !== "string") continue;
+    const key = toNaverQueryKeyword(raw);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    uniqueKeys.push(key);
+  }
+
+  if (uniqueKeys.length === 0) {
+    return NextResponse.json({ results: {} });
+  }
+
+  try {
+    const mergedResults: Record<string, NaverKeywordApiItem> = {};
+
+    for (let i = 0; i < uniqueKeys.length; i += BATCH_SIZE) {
+      const batch = uniqueKeys.slice(i, i + BATCH_SIZE);
+      const batchMap = await fetchNaverBatch(
+        batch,
+        apiKey,
+        secretKey,
+        customerId
+      );
+
+      for (const [key, value] of batchMap.entries()) {
+        mergedResults[key] = value;
+      }
+
+      if (i + BATCH_SIZE < uniqueKeys.length) {
+        await sleep(BATCH_DELAY_MS);
+      }
+    }
+
+    return NextResponse.json({ results: mergedResults });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "네이버 검색량 조회 중 오류가 발생했습니다.";
+    return NextResponse.json({ error: message }, { status: 502 });
+  }
+}

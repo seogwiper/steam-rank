@@ -1,0 +1,345 @@
+import { DEFAULT_KOREAN_ALIASES } from "./default-aliases";
+import type {
+  CustomAliasMap,
+  GameDashboardRow,
+  KeywordVolume,
+  SteamGame,
+  VolumeTierFilter,
+} from "./types";
+
+const EDITION_PATTERNS: RegExp[] = [
+  /\bgame\s+of\s+the\s+year(?:\s+edition)?\b/gi,
+  /\bgoty(?:\s+edition)?\b/gi,
+  /\bdeluxe(?:\s+edition)?\b/gi,
+  /\bultimate(?:\s+edition)?\b/gi,
+  /\bstandard(?:\s+edition)?\b/gi,
+  /\bdefinitive(?:\s+edition)?\b/gi,
+  /\bcomplete(?:\s+edition)?\b/gi,
+  /\bcollector'?s(?:\s+edition)?\b/gi,
+  /\bspecial(?:\s+edition)?\b/gi,
+  /\banniversary(?:\s+edition)?\b/gi,
+  /\bdirector'?s\s+cut\b/gi,
+  /\benhanced(?:\s+edition)?\b/gi,
+  /\bremastered\b/gi,
+  /\bbundle\b/gi,
+  /\bpack\b/gi,
+  /\b디럭스\s*에디션\b/g,
+  /\b얼티밋\s*에디션\b/g,
+  /\b스탠다드\s*에디션\b/g,
+  /\b리마스터\b/g,
+  /\b번들\b/g,
+];
+
+/**
+ * 스팀 게임명을 네이버 검색량 조회용으로 자동 정제합니다.
+ * - 상표권 기호 및 특수문자(®, ™, ©, :, -, —, /, · 등) 제거
+ * - 불필요한 에디션/부제 키워드(GOTY, Deluxe Edition, Remastered 등) 제거
+ * - 가독성 있는 UI 표시용 공백 정리 (네이버 API 요청 시에는 toNaverQueryKeyword 사용)
+ */
+export function normalizeKeyword(raw: string): string {
+  if (!raw) return "";
+
+  let cleaned = raw
+    // 괄호 안의 에디션/연도 부가 정보 제거 (예: (2024), (Deluxe Edition))
+    .replace(/\([^)]*(?:edition|goty|remastered|bundle|enhanced|cut|pack)[^)]*\)/gi, " ")
+    // 상표권 및 주요 특수문자 제거
+    .replace(/[®™©]/g, "")
+    .replace(/[:\-—–/·•|!?~_+*[\]{}()<>"'`]/g, " ");
+
+  for (const pattern of EDITION_PATTERNS) {
+    cleaned = cleaned.replace(pattern, " ");
+  }
+
+  return cleaned.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * 네이버 검색광고 API(`/keywordstool`) 규칙에 맞춰 모든 공백을 제거하고 대문자로 통일합니다.
+ */
+export function toNaverQueryKeyword(keyword: string): string {
+  return keyword.replace(/\s+/g, "").trim().toUpperCase();
+}
+
+/**
+ * 네이버 API 응답의 "< 10" 또는 숫자를 안전하게 파싱합니다.
+ */
+export function parseNaverCount(value: string | number | undefined | null): {
+  numeric: number;
+  display: string;
+  isUnderTen: boolean;
+} {
+  if (value === undefined || value === null || value === "") {
+    return { numeric: 0, display: "0", isUnderTen: false };
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.includes("<")) {
+      return { numeric: 0, display: "< 10", isUnderTen: true };
+    }
+    const parsed = Number(trimmed.replace(/,/g, ""));
+    if (Number.isFinite(parsed)) {
+      return {
+        numeric: parsed,
+        display: parsed.toLocaleString("ko-KR"),
+        isUnderTen: false,
+      };
+    }
+    return { numeric: 0, display: "0", isUnderTen: false };
+  }
+  if (Number.isFinite(value)) {
+    return {
+      numeric: value,
+      display: value.toLocaleString("ko-KR"),
+      isUnderTen: false,
+    };
+  }
+  return { numeric: 0, display: "0", isUnderTen: false };
+}
+
+export function createEmptyVolume(
+  keyword: string,
+  status: KeywordVolume["status"] = "idle"
+): KeywordVolume {
+  return {
+    keyword,
+    queryKey: toNaverQueryKeyword(keyword),
+    pc: 0,
+    mobile: 0,
+    total: 0,
+    pcDisplay: "-",
+    mobileDisplay: "-",
+    totalDisplay: "-",
+    isUnderTen: false,
+    status,
+  };
+}
+
+/**
+ * 내장 기본 사전에서 appid 또는 정제된 영문명으로 한글 별칭을 찾습니다.
+ */
+export function findBuiltInAlias(appid: number, nameEn: string): string | null {
+  const byId = DEFAULT_KOREAN_ALIASES.find((item) => item.appid === appid);
+  if (byId) return byId.ko;
+
+  const normEn = normalizeKeyword(nameEn).toLowerCase();
+  const byName = DEFAULT_KOREAN_ALIASES.find(
+    (item) => normalizeKeyword(item.matchEn).toLowerCase() === normEn
+  );
+  return byName ? byName.ko : null;
+}
+
+/**
+ * 우선순위(localStorage 사용자 수정값 > 내장 기본 사전 > 스팀 자동 정제값)에 따라
+ * 한글/영문 조회 키워드를 결정하고, 동일 키워드 여부를 판별합니다.
+ */
+export function resolveGameKeywords(
+  game: SteamGame,
+  customAliases: CustomAliasMap
+): {
+  keywordKo: string;
+  keywordEn: string;
+  queryKeyKo: string;
+  queryKeyEn: string;
+  isSameKeyword: boolean;
+  isCustomAlias: boolean;
+  isBuiltInAlias: boolean;
+} {
+  const custom = customAliases[game.appid];
+  const builtIn = findBuiltInAlias(game.appid, game.nameEn);
+
+  const normalizedSteamKo = normalizeKeyword(game.nameKo);
+  const normalizedSteamEn = normalizeKeyword(game.nameEn);
+
+  let keywordKo: string;
+  let isCustomAlias = false;
+  let isBuiltInAlias = false;
+
+  if (custom?.keywordKo?.trim()) {
+    keywordKo = custom.keywordKo.trim();
+    isCustomAlias = true;
+  } else if (builtIn) {
+    keywordKo = builtIn;
+    isBuiltInAlias = true;
+  } else {
+    keywordKo = normalizedSteamKo || normalizedSteamEn;
+  }
+
+  const keywordEn = custom?.keywordEn?.trim()
+    ? custom.keywordEn.trim()
+    : normalizedSteamEn || normalizedSteamKo;
+
+  const queryKeyKo = toNaverQueryKeyword(keywordKo);
+  const queryKeyEn = toNaverQueryKeyword(keywordEn);
+  const isSameKeyword = queryKeyKo === queryKeyEn || !queryKeyEn;
+
+  return {
+    keywordKo,
+    keywordEn,
+    queryKeyKo,
+    queryKeyEn,
+    isSameKeyword,
+    isCustomAlias,
+    isBuiltInAlias,
+  };
+}
+
+/**
+ * 한글/영문 검색량으로부터 중복 합산을 방지한 최종 합산 수치를 계산합니다.
+ */
+export function computeCombinedRow(row: GameDashboardRow): GameDashboardRow {
+  const koPc = row.volumeKo.pc;
+  const koMobile = row.volumeKo.mobile;
+  const enPc = row.isSameKeyword ? 0 : row.volumeEn.pc;
+  const enMobile = row.isSameKeyword ? 0 : row.volumeEn.mobile;
+
+  const combinedPc = koPc + enPc;
+  const combinedMobile = koMobile + enMobile;
+  const combinedTotal = combinedPc + combinedMobile;
+
+  let dominantLang: GameDashboardRow["dominantLang"] = "none";
+  if (row.isSameKeyword) {
+    dominantLang = combinedTotal > 0 ? "same" : "none";
+  } else if (row.volumeKo.total > 0 || row.volumeEn.total > 0) {
+    dominantLang = row.volumeKo.total >= row.volumeEn.total ? "ko" : "en";
+  }
+
+  return {
+    ...row,
+    combinedPc,
+    combinedMobile,
+    combinedTotal,
+    dominantLang,
+  };
+}
+
+export function buildInitialRow(
+  game: SteamGame,
+  customAliases: CustomAliasMap
+): GameDashboardRow {
+  const resolved = resolveGameKeywords(game, customAliases);
+  return {
+    ...game,
+    ...resolved,
+    volumeKo: createEmptyVolume(resolved.keywordKo, "idle"),
+    volumeEn: createEmptyVolume(resolved.keywordEn, "idle"),
+    combinedPc: 0,
+    combinedMobile: 0,
+    combinedTotal: 0,
+    dominantLang: "none",
+  };
+}
+
+export function matchesVolumeTier(
+  total: number,
+  tier: VolumeTierFilter
+): boolean {
+  switch (tier) {
+    case "10000+":
+      return total >= 10000;
+    case "5000-9999":
+      return total >= 5000 && total < 10000;
+    case "1000-4999":
+      return total >= 1000 && total < 5000;
+    case "under1000":
+      return total < 1000;
+    default:
+      return true;
+  }
+}
+
+export function getVolumeTierLabel(total: number): {
+  label: string;
+  tone: "sage" | "amber" | "blue" | "sand";
+} {
+  if (total >= 10000) return { label: "1만+", tone: "sage" };
+  if (total >= 5000) return { label: "5천+", tone: "amber" };
+  if (total >= 1000) return { label: "1천+", tone: "blue" };
+  return { label: "1천 미만", tone: "sand" };
+}
+
+export function formatNumber(n: number): string {
+  return n.toLocaleString("ko-KR");
+}
+
+export function formatPriceKRW(price: number, isFree: boolean): string {
+  if (isFree || price <= 0) return "무료";
+  return `₩ ${price.toLocaleString("ko-KR")}`;
+}
+
+export function getRankDelta(
+  rank: number,
+  lastWeekRank: number
+): { type: "new" | "up" | "down" | "same"; diff: number } {
+  if (!lastWeekRank || lastWeekRank <= 0) {
+    return { type: "new", diff: 0 };
+  }
+  const diff = lastWeekRank - rank;
+  if (diff > 0) return { type: "up", diff };
+  if (diff < 0) return { type: "down", diff: Math.abs(diff) };
+  return { type: "same", diff: 0 };
+}
+
+/**
+ * 테이블 행 배열을 UTF-8 BOM 포함 CSV 문자열로 변환합니다 (엑셀 한글 깨짐 방지).
+ */
+export function buildCsvContent(rows: GameDashboardRow[]): string {
+  const headers = [
+    "스팀순위",
+    "지난주순위",
+    "연속주",
+    "AppID",
+    "한글게임명",
+    "영문게임명",
+    "할인율(%)",
+    "현재가",
+    "한글조회키워드",
+    "한글PC검색량",
+    "한글모바일검색량",
+    "한글합산",
+    "영문조회키워드",
+    "영문PC검색량",
+    "영문모바일검색량",
+    "영문합산",
+    "최종합산PC",
+    "최종합산모바일",
+    "최종합산검색량",
+    "스팀URL",
+  ];
+
+  const escapeCsv = (val: string | number) => {
+    const str = String(val ?? "");
+    if (/[",\n\r]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const lines = rows.map((r) =>
+    [
+      r.rank,
+      r.lastWeekRank || "NEW",
+      `${r.consecutiveWeeks}주`,
+      r.appid,
+      r.nameKo,
+      r.nameEn,
+      r.discountPercent,
+      r.formattedPrice,
+      r.keywordKo,
+      r.volumeKo.pcDisplay,
+      r.volumeKo.mobileDisplay,
+      r.volumeKo.total,
+      r.isSameKeyword ? "동일" : r.keywordEn,
+      r.isSameKeyword ? "-" : r.volumeEn.pcDisplay,
+      r.isSameKeyword ? "-" : r.volumeEn.mobileDisplay,
+      r.isSameKeyword ? "-" : r.volumeEn.total,
+      r.combinedPc,
+      r.combinedMobile,
+      r.combinedTotal,
+      r.storeUrl,
+    ]
+      .map(escapeCsv)
+      .join(",")
+  );
+
+  return "\uFEFF" + [headers.join(","), ...lines].join("\r\n");
+}
