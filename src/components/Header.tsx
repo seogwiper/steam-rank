@@ -5,6 +5,8 @@ import {
   Download,
   Gamepad2,
   RefreshCw,
+  Search,
+  X,
 } from "lucide-react";
 
 interface HeaderProps {
@@ -14,6 +16,10 @@ interface HeaderProps {
   isLoading: boolean;
   progress: { current: number; total: number; label: string } | null;
   customAliasCount: number;
+  searchQuery: string;
+  onSearchQueryChange: (q: string) => void;
+  filteredCount: number;
+  totalCount: number;
   onRefresh: () => void;
   onOpenAliasModal: () => void;
   onDownloadCsv: () => void;
@@ -36,6 +42,10 @@ export function Header({
   isLoading,
   progress,
   customAliasCount,
+  searchQuery,
+  onSearchQueryChange,
+  filteredCount,
+  totalCount,
   onRefresh,
   onOpenAliasModal,
   onDownloadCsv,
@@ -49,48 +59,76 @@ export function Header({
     <header className="sticky top-0 z-30 border-b border-[#EAE2DA] bg-white/85 backdrop-blur-md">
       <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         {/* Left: Brand + Fixed Top 100 Badge */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#5A8165] text-white shadow-soft">
-              <Gamepad2 className="h-4 w-4" />
-            </div>
-            <h1 className="text-[16px] font-bold tracking-tight text-[#2C2825] leading-tight">
-              Steam Keyword Radar
-            </h1>
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#5A8165] text-white shadow-soft">
+            <Gamepad2 className="h-4 w-4" />
           </div>
+          <h1 className="text-[16px] font-bold tracking-tight text-[#2C2825] leading-tight whitespace-nowrap">
+            Steam Keyword Radar
+          </h1>
 
           <span className="hidden h-4 w-px bg-[#E3DAD1] sm:inline-block" />
 
-          <span className="rounded-full bg-[#5A8165] px-3 py-1 text-[12px] font-semibold text-white shadow-soft tabular-nums">
-            KR Top 100
+          <span className="hidden rounded-full bg-[#5A8165] px-2.5 py-0.5 text-[11.5px] font-semibold text-white shadow-soft tabular-nums sm:inline-flex">
+            Top 100
           </span>
 
-          {/* Last updated badge */}
-          <div className="hidden items-center gap-1.5 text-[12px] text-[#948A80] md:flex">
+          <div className="hidden items-center gap-1.5 text-[11.5px] text-[#948A80] xl:flex">
             <span className="h-1.5 w-1.5 rounded-full bg-[#6A9274]" />
-            <span className="tabular-nums">갱신 {formatUpdatedAt(updatedAt)}</span>
+            <span className="tabular-nums">{formatUpdatedAt(updatedAt)}</span>
             {isDemo && (
-              <span className="rounded-full bg-[#FDF4DC] px-2 py-0.5 text-[11px] font-medium text-[#9A741B]">
-                데모 모드
+              <span className="rounded-full bg-[#FDF4DC] px-2 py-0.5 text-[10.5px] font-medium text-[#9A741B]">
+                데모
               </span>
             )}
             {!isDemo && isFromCache && (
-              <span className="rounded-full bg-[#F3EEE8] px-2 py-0.5 text-[11px] text-[#7D7369]">
+              <span className="rounded-full bg-[#F3EEE8] px-2 py-0.5 text-[10.5px] text-[#7D7369]">
                 캐시
               </span>
             )}
           </div>
         </div>
 
+        {/* Center: Game Name Search Input */}
+        <div className="order-3 flex w-full items-center justify-center md:order-2 md:w-auto md:flex-1 md:px-4">
+          <div className="relative w-full max-w-[360px]">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#A0968C]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => onSearchQueryChange(e.target.value)}
+              placeholder="게임명 검색 (한글 · 영문)..."
+              className="w-full rounded-full border border-[#E5DDD5] bg-[#FAF7F4] py-1.5 pl-9 pr-16 text-[12.5px] text-[#2C2825] placeholder-[#A59B91] transition-colors focus:border-[#5A8165] focus:bg-white focus:outline-none"
+            />
+            <div className="absolute right-3 top-1/2 flex -translate-y-1/2 items-center gap-1.5">
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="검색어 지우기"
+                  onClick={() => onSearchQueryChange("")}
+                  className="text-[#A0968C] hover:text-[#5B534B]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+              {totalCount > 0 && (
+                <span className="text-[11px] text-[#9A9086] tabular-nums">
+                  {filteredCount}/{totalCount}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
         {/* Right: Action Buttons */}
-        <div className="flex items-center gap-2">
+        <div className="order-2 flex items-center gap-2 md:order-3">
           <button
             type="button"
             onClick={onOpenAliasModal}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#E5DDD5] bg-white px-3.5 py-1.5 text-[12.5px] font-medium text-[#575049] transition-colors hover:border-[#D3C7BB] hover:bg-[#FAF6F2]"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#E5DDD5] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#575049] transition-colors hover:border-[#D3C7BB] hover:bg-[#FAF6F2]"
           >
             <BookOpen className="h-3.5 w-3.5 text-[#5A8165]" />
-            <span>한글명 사전</span>
+            <span className="hidden sm:inline">한글명 사전</span>
             {customAliasCount > 0 && (
               <span className="rounded-full bg-[#E8F3EB] px-1.5 py-0.2 text-[11px] font-semibold text-[#4A7856] tabular-nums">
                 {customAliasCount}
@@ -102,18 +140,17 @@ export function Header({
             type="button"
             onClick={onDownloadCsv}
             disabled={isLoading}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#E5DDD5] bg-white px-3.5 py-1.5 text-[12.5px] font-medium text-[#575049] transition-colors hover:border-[#D3C7BB] hover:bg-[#FAF6F2] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#E5DDD5] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#575049] transition-colors hover:border-[#D3C7BB] hover:bg-[#FAF6F2] disabled:opacity-50"
           >
             <Download className="h-3.5 w-3.5 text-[#7C7268]" />
-            <span className="hidden sm:inline">CSV 다운로드</span>
-            <span className="sm:hidden">CSV</span>
+            <span className="hidden sm:inline">CSV</span>
           </button>
 
           <button
             type="button"
             onClick={onRefresh}
             disabled={isLoading}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#5E8669] px-4 py-1.5 text-[12.5px] font-semibold text-white shadow-soft transition-colors hover:bg-[#4F7459] disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#5E8669] px-3.5 py-1.5 text-[12.5px] font-semibold text-white shadow-soft transition-colors hover:bg-[#4F7459] disabled:opacity-60"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
             <span>{isLoading ? "조회 중..." : "새로고침"}</span>

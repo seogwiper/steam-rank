@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Sparkles } from "lucide-react";
 import { AliasModal } from "./AliasModal";
-import { FilterBar } from "./FilterBar";
 import { Header } from "./Header";
 import { RankingTable } from "./RankingTable";
 import { buildDemoRows } from "@/lib/demo-data";
@@ -94,12 +93,9 @@ export function DashboardClient() {
     message: string;
   } | null>(null);
 
-  // Filters & sorting
+  // Sorting & search
   const [sortKey, setSortKey] = useState<SortKey>("totalVolume");
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
-  const [onlyDiscount, setOnlyDiscount] = useState(false);
-  const [onlyNew, setOnlyNew] = useState(false);
-  const [excludeFree, setExcludeFree] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
   // Selection, modal, inline refresh, toast
@@ -490,20 +486,13 @@ export function DashboardClient() {
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
-    const filtered = rows.filter((row) => {
-      if (onlyDiscount && row.discountPercent <= 0) return false;
-      if (onlyNew && getRankDelta(row.rank, row.lastWeekRank).type !== "new") {
-        return false;
-      }
-      if (excludeFree && row.isFree) return false;
-
-      if (q) {
-        const haystack =
-          `${row.nameKo} ${row.nameEn} ${row.keywordKo} ${row.keywordEn}`.toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
-      return true;
-    });
+    const filtered = q
+      ? rows.filter((row) =>
+          `${row.nameKo} ${row.nameEn} ${row.keywordKo} ${row.keywordEn}`
+            .toLowerCase()
+            .includes(q)
+        )
+      : rows;
 
     const mult = sortDir === "asc" ? 1 : -1;
 
@@ -549,7 +538,7 @@ export function DashboardClient() {
       }
       return cmp !== 0 ? cmp * mult : a.rank - b.rank;
     });
-  }, [rows, onlyDiscount, onlyNew, excludeFree, searchQuery, sortKey, sortDir]);
+  }, [rows, searchQuery, sortKey, sortDir]);
 
   const handleToggleSelect = (appid: number) => {
     setSelectedAppIds((prev) => {
@@ -610,6 +599,10 @@ export function DashboardClient() {
         isLoading={isLoading}
         progress={progress}
         customAliasCount={Object.keys(customAliases).length}
+        searchQuery={searchQuery}
+        onSearchQueryChange={setSearchQuery}
+        filteredCount={filteredRows.length}
+        totalCount={rows.length}
         onRefresh={handleRefresh}
         onOpenAliasModal={() => setIsAliasModalOpen(true)}
         onDownloadCsv={() => triggerCsvDownload(filteredRows, "top100")}
@@ -632,21 +625,6 @@ export function DashboardClient() {
             </button>
           </div>
         )}
-
-        <FilterBar
-          sortKey={sortKey}
-          onSortChange={handleSortChange}
-          onlyDiscount={onlyDiscount}
-          onToggleDiscount={() => setOnlyDiscount((v) => !v)}
-          onlyNew={onlyNew}
-          onToggleNew={() => setOnlyNew((v) => !v)}
-          excludeFree={excludeFree}
-          onToggleExcludeFree={() => setExcludeFree((v) => !v)}
-          searchQuery={searchQuery}
-          onSearchQueryChange={setSearchQuery}
-          filteredCount={filteredRows.length}
-          totalCount={rows.length}
-        />
 
         <RankingTable
           rows={filteredRows}
