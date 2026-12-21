@@ -90,7 +90,13 @@ export function extractMainTitle(raw: string): string {
  * 영문 3글자 이상 단어 블록을 떼어내고 순수 한글(+숫자/짧은 약어) 타이틀만 추출합니다.
  */
 export function extractKoreanOnly(raw: string): string {
-  const norm = normalizeKeyword(raw);
+  if (!raw) return "";
+  // 괄호 안에 한글이 전혀 없는 영문 병기 통째 제거 (예: (ACE COMBAT 8: WINGS OF THEVE))
+  const withoutEnParens = toHalfWidthAscii(raw).replace(
+    /\([^가-힣)]*[a-zA-Z][^가-힣)]*\)/g,
+    " "
+  );
+  const norm = normalizeKeyword(withoutEnParens);
   if (!/[가-힣]/.test(norm)) return "";
   if (!/[a-zA-Z]{3,}/.test(norm)) return norm;
 

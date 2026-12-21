@@ -87,7 +87,7 @@ export function DashboardClient() {
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [isFromCache, setIsFromCache] = useState(false);
   const [isDemo, setIsDemo] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [progress, setProgress] = useState<{
     current: number;
     total: number;
@@ -306,6 +306,8 @@ export function DashboardClient() {
         return { entry: bestEntry, item: bestItem };
       };
 
+      const failedKeys = new Set<string>();
+
       const resolveRowWithMap = (
         row: GameDashboardRow,
         map: Record<string, NaverKeywordApiItem>,
@@ -327,6 +329,20 @@ export function DashboardClient() {
           nextQueryKeyKo && nextQueryKeyEn && nextQueryKeyKo === nextQueryKeyEn
         );
 
+        const koFailed =
+          finalize &&
+          !koItem &&
+          Boolean(
+            cands?.ko.length && cands.ko.every((c) => failedKeys.has(c.key))
+          );
+        const enFailed =
+          finalize &&
+          !nextIsSame &&
+          !enItem &&
+          Boolean(
+            cands?.en.length && cands.en.every((c) => failedKeys.has(c.key))
+          );
+
         return computeCombinedRow({
           ...row,
           keywordKo: nextKeywordKo,
@@ -334,28 +350,40 @@ export function DashboardClient() {
           queryKeyKo: nextQueryKeyKo,
           queryKeyEn: nextQueryKeyEn,
           isSameKeyword: nextIsSame,
-          volumeKo:
-            koItem || finalize
-              ? applyVolumeItem(
-                  {
-                    ...row.volumeKo,
-                    keyword: nextKeywordKo,
-                    queryKey: nextQueryKeyKo,
-                  },
-                  koItem
-                )
-              : row.volumeKo,
-          volumeEn:
-            enItem || finalize
-              ? applyVolumeItem(
-                  {
-                    ...row.volumeEn,
-                    keyword: nextKeywordEn,
-                    queryKey: nextQueryKeyEn,
-                  },
-                  nextIsSame ? koItem : enItem
-                )
-              : row.volumeEn,
+          volumeKo: koFailed
+            ? {
+                ...row.volumeKo,
+                keyword: nextKeywordKo,
+                queryKey: nextQueryKeyKo,
+                status: "error",
+              }
+            : koItem || finalize
+            ? applyVolumeItem(
+                {
+                  ...row.volumeKo,
+                  keyword: nextKeywordKo,
+                  queryKey: nextQueryKeyKo,
+                },
+                koItem
+              )
+            : row.volumeKo,
+          volumeEn: enFailed
+            ? {
+                ...row.volumeEn,
+                keyword: nextKeywordEn,
+                queryKey: nextQueryKeyEn,
+                status: "error",
+              }
+            : enItem || finalize
+            ? applyVolumeItem(
+                {
+                  ...row.volumeEn,
+                  keyword: nextKeywordEn,
+                  queryKey: nextQueryKeyEn,
+                },
+                nextIsSame ? koItem : enItem
+              )
+            : row.volumeEn,
         });
       };
 
@@ -399,11 +427,13 @@ export function DashboardClient() {
 
           if (!naverRes.ok) {
             failedChunks += 1;
+            chunk.forEach((k) => failedKeys.add(k));
           } else if (naverJson.results) {
             Object.assign(volumeMap, naverJson.results);
           }
         } catch {
           failedChunks += 1;
+          chunk.forEach((k) => failedKeys.add(k));
         }
 
         const completedGames = Math.min(
@@ -451,7 +481,7 @@ export function DashboardClient() {
           });
         } else {
           showToast(
-            `일부 배치(${failedChunks}건)가 지연되어 건너뛰었습니다. 필요 시 해당 행 연필 아이콘으로 재조회할 수 있어요.`
+            `일부 배치(${failedChunks}건)가 지연되어 '재조회 필요'로 표시되었습니다.`
           );
         }
       }
@@ -481,6 +511,7 @@ export function DashboardClient() {
       setUpdatedAt(cached.updatedAt);
       setIsFromCache(true);
       setIsDemo(Boolean(cached.isDemo));
+      setIsLoading(false);
     } else {
       void fetchLiveDashboard(storedAliases);
     }

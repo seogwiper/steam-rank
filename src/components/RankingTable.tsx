@@ -456,6 +456,10 @@ export function RankingTable({
                           <span className="text-[12px] text-[#B5ABA1]">-</span>
                         ) : isRowRefreshing || row.volumeKo.status === "loading" ? (
                           <Loader2 className="ml-auto h-4 w-4 animate-spin text-[#5A8165]" />
+                        ) : row.volumeKo.status === "error" ? (
+                          <span className="inline-flex whitespace-nowrap rounded-full bg-[#FCECE8] px-2 py-0.5 text-[11px] font-medium text-[#C25D4E]">
+                            재조회 필요
+                          </span>
                         ) : (
                           <div>
                             <p className="font-semibold text-[#2C2825]">
@@ -482,6 +486,10 @@ export function RankingTable({
                         ) : isRowRefreshing ||
                           row.volumeEn.status === "loading" ? (
                           <Loader2 className="ml-auto h-4 w-4 animate-spin text-[#5A8165]" />
+                        ) : row.volumeEn.status === "error" ? (
+                          <span className="inline-flex whitespace-nowrap rounded-full bg-[#FCECE8] px-2 py-0.5 text-[11px] font-medium text-[#C25D4E]">
+                            재조회 필요
+                          </span>
                         ) : (
                           <div>
                             <p className="font-semibold text-[#4B453F]">
