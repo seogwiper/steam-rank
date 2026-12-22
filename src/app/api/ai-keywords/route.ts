@@ -174,8 +174,9 @@ export async function POST(request: NextRequest) {
    - 예: "일곱 개의 대죄: Origin" -> ko: ["일곱개의대죄오리진"], en: ["Seven Deadly Sins Origin"]
 3. "en" 배열에는 부제·에디션·DLC·특수문자를 제거한 순수 영문 메인 타이틀을 최대 1개만 넣는다.
 4. 후속작·DLC·확장팩·시리즈물은 반드시 그 작품을 가리키는 이름만 넣는다. 본편이나 시리즈 이름만 단독으로 넣지 않는다.
-   - 예: "Hollow Knight: Silksong" -> ko: ["할로우나이트실크송", "실크송"], en: ["Hollow Knight Silksong"] ("할로우나이트" 금지)
+   - 예: "Hollow Knight: Silksong" -> ko: ["할로우나이트실크송"], en: ["Hollow Knight Silksong"] ("할로우나이트" 금지)
    - 예: "Call of Duty: Modern Warfare 4" -> "콜오브듀티" 금지
+   - 부제만 단독으로 넣는 것도 금지한다. 예: "소녀전선2: 망명" -> ko: ["소녀전선2망명", "소녀전선2"] ("망명" 금지)
 5. 절대 금지:
    - 특수문자(:, -, !, ., ', ~) 포함 금지
    - "en", "kr", "게임", "스팀", "공략", "다운로드" 같은 접미사 추가 절대 금지 (예: "붉은사막en" 금지)

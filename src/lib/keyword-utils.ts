@@ -85,6 +85,15 @@ export function extractMainTitle(raw: string): string {
   return normalized.length >= 2 ? normalized : "";
 }
 
+/** 제목에서 콜론/대시 뒤에 오는 부제들의 조회 키를 반환합니다. (예: "소녀전선2: 망명" -> ["망명"]) */
+export function extractSubtitleKeys(raw: string): string[] {
+  return toHalfWidthAscii(raw)
+    .split(/\s*[:—–]\s*|\s+-\s+/)
+    .slice(1)
+    .map((part) => toNaverQueryKeyword(extractKoreanOnly(part)))
+    .filter(Boolean);
+}
+
 /**
  * 한영 혼용 타이틀(예: "슬롯바운드 SLOTBOUND", "STALZONE 스탈존")에서
  * 영문 3글자 이상 단어 블록을 떼어내고 순수 한글(+숫자/짧은 약어) 타이틀만 추출합니다.

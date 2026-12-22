@@ -2,6 +2,7 @@ import { DEFAULT_KOREAN_ALIASES } from "./default-aliases";
 import {
   extractKoreanOnly,
   extractMainTitle,
+  extractSubtitleKeys,
   hasHangul,
   toNaverQueryKeyword,
 } from "./keyword-utils";
@@ -103,7 +104,14 @@ export function buildKeywordCandidates(
     if (!row.isCustomAlias) {
       // 내장 사전은 확인된 이름이므로 AI 후보로 바꾸지 않습니다.
       const ai = row.isBuiltInAlias ? undefined : aiCache[row.appid];
-      for (const k of ai?.ko ?? []) if (hasHangul(k)) pushExtra("ko", k, false);
+      // 부제만 단독으로 쓰면 "망명"처럼 게임과 무관한 일반 단어의 검색량이 잡힙니다.
+      const subtitleKeys = extractSubtitleKeys(row.nameKo);
+      for (const k of ai?.ko ?? []) {
+        if (!hasHangul(k) || subtitleKeys.includes(toNaverQueryKeyword(k))) {
+          continue;
+        }
+        pushExtra("ko", k, false);
+      }
       for (const e of ai?.en ?? []) if (!hasHangul(e)) pushExtra("en", e, false);
 
       const mainKo = extractKoreanOnly(extractMainTitle(row.nameKo));
