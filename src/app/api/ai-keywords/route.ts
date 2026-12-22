@@ -28,6 +28,9 @@ const GEMINI_ENDPOINTS = [
   `https://aiplatform.googleapis.com/v1/publishers/google/models/${GEMINI_MODEL}:generateContent`,
 ];
 
+// 과부하(503)·호출 제한(429)처럼 잠시 뒤 풀리는 오류는 이 간격(ms)으로 재시도합니다.
+const RETRY_DELAYS_MS = [1_000, 2_500];
+
 const GENERIC_SUFFIX = /\s*(?:게임|스팀|steam|game|download|다운로드)$/i;
 
 function sanitizeCandidate(
@@ -74,15 +77,23 @@ async function callGemini(apiKey: string, prompt: string): Promise<string> {
   let lastError = "Gemini API 호출 실패";
 
   for (const endpoint of GEMINI_ENDPOINTS) {
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body,
-      cache: "no-store",
-    });
+    const request = () =>
+      fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body,
+        cache: "no-store",
+      });
+
+    let res = await request();
+    for (const delay of RETRY_DELAYS_MS) {
+      if (res.status !== 429 && res.status < 500) break;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      res = await request();
+    }
 
     if (res.ok) {
       const data = (await res.json()) as {

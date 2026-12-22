@@ -261,6 +261,7 @@ export function DashboardClient() {
         }
 
         let aiDone = 0;
+        let aiFailed = false;
         setProgress({
           current: 0,
           total: uncachedForAi.length,
@@ -292,8 +293,11 @@ export function DashboardClient() {
                   };
                 }
                 saveAiKeywordCache(aiCache);
+              } else if (aiJson.code !== "MISSING_GEMINI_KEY") {
+                aiFailed = true;
               }
             } catch {
+              aiFailed = true;
               // AI 일시 오류 시 규칙 기반 조회로 안전하게 폴백
             } finally {
               aiDone = Math.min(uncachedForAi.length, aiDone + chunk.length);
@@ -307,6 +311,12 @@ export function DashboardClient() {
             }
           })
         );
+
+        if (aiFailed && activeRequestIdRef.current === requestId) {
+          showToast(
+            "AI 한글명 보완에 실패했어요. 새로고침하면 다시 시도합니다."
+          );
+        }
       }
 
       if (activeRequestIdRef.current !== requestId) return;

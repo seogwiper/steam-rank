@@ -127,5 +127,6 @@ export const DEFAULT_KOREAN_ALIASES: BuiltInAlias[] = [
   { appid: 648800, matchEn: "Raft", ko: "래프트" },
   { appid: 1888160, matchEn: "ARMORED CORE VI FIRES OF RUBICON", ko: "아머드코어6" },
   { appid: 2288340, matchEn: "ACE COMBAT 8: WINGS OF THEVE", ko: "에이스컴뱃8" },
+  { appid: 359550, matchEn: "Tom Clancy's Rainbow Six Siege", ko: "레인보우식스시즈" },
   { appid: 4656000, matchEn: "BOMBANANA!", ko: "봄바나나" },
 ];
