@@ -18,7 +18,7 @@ export type SortKey =
 export interface SteamGame {
   rank: number;
   lastWeekRank: number; // 0 means NEW entry (not in last week's chart)
-  consecutiveWeeks: number; // Weeks consecutively on the chart
+  consecutiveWeeks: number; // Weeks consecutively on the chart (0 = unknown)
   appid: number;
   nameKo: string;
   nameEn: string;
@@ -88,7 +88,8 @@ export interface CachedDashboardPayload {
 
 /** 서버가 만들어 모든 방문자가 함께 쓰는 Top 100 결과 */
 export interface DashboardSnapshot {
-  updatedAt: number; // epoch ms
+  updatedAt: number; // 스팀 순위를 받은 시각 (epoch ms)
+  volumesAt: number; // 네이버 검색량을 전부 새로 조회한 시각 (epoch ms)
   rows: GameDashboardRow[];
   aiFailed: boolean; // AI 한글명 보완 없이 만든 결과
   complete: boolean; // 검색량 조회에 실패한 행이 없는 결과

@@ -4,7 +4,11 @@ import { buildKeywordCandidates } from "@/lib/keyword-candidates";
 import { buildInitialRow, hasFailedVolume } from "@/lib/keyword-utils";
 import { createRowResolver } from "@/lib/resolve-rows";
 import type { AiKeywordCacheMap } from "@/lib/storage";
-import type { DashboardSnapshot, NaverKeywordApiItem } from "@/lib/types";
+import type {
+  DashboardSnapshot,
+  GameDashboardRow,
+  NaverKeywordApiItem,
+} from "@/lib/types";
 import { getGeminiApiKey, MAX_AI_GAMES, suggestKeywords } from "./ai-keywords";
 import { fetchNaverVolumes, getNaverCredentials } from "./naver";
 import { fetchSteamTopGames } from "./steam";
@@ -21,9 +25,6 @@ const DAY = 24 * 60 * MINUTE;
 const DAILY_REFRESH_UTC_MS = 60 * MINUTE;
 /** AI 보완이 빠진 결과는 금방 다시 시도합니다. */
 const FRESH_WITHOUT_AI_MS = 10 * MINUTE;
-/** 이보다 최근에 만든 결과는 새로고침을 눌러도 다시 조회하지 않습니다. */
-const MIN_REBUILD_MS = 30 * MINUTE;
-const MIN_REBUILD_WITHOUT_AI_MS = MINUTE;
 
 const SNAPSHOT_TTL_MS = 30 * DAY;
 const AI_TTL_MS = 7 * DAY;
@@ -47,7 +48,7 @@ function dictionaryHash(): string {
 }
 
 // 결과 형식이나 키워드 선정 규칙을 바꾸면 버전을 올려 주세요.
-const VERSION = `v1:${dictionaryHash()}`;
+const VERSION = `v2:${dictionaryHash()}`;
 const SNAPSHOT_KEY = `steam-rank:dashboard:${VERSION}`;
 const LOCK_KEY = `steam-rank:dashboard-lock:${VERSION}`;
 const AI_KEY = "steam-rank:ai-keywords:v1";
@@ -113,12 +114,12 @@ export function isStale(snapshot: DashboardSnapshot): boolean {
   if (snapshot.aiFailed && now - snapshot.updatedAt > FRESH_WITHOUT_AI_MS) {
     return true;
   }
-  return refreshDay(now) !== refreshDay(snapshot.updatedAt);
+  return !hasTodaysVolumes(snapshot);
 }
 
-export function canRebuild(snapshot: DashboardSnapshot): boolean {
-  const minAge = snapshot.aiFailed ? MIN_REBUILD_WITHOUT_AI_MS : MIN_REBUILD_MS;
-  return Date.now() - snapshot.updatedAt >= minAge;
+/** 네이버 검색량은 하루 한 번만 바뀌므로 같은 날 조회한 값은 다시 씁니다. */
+function hasTodaysVolumes(snapshot: DashboardSnapshot): boolean {
+  return refreshDay(Date.now()) === refreshDay(snapshot.volumesAt);
 }
 
 /** 직전에 실패했다면 뒤에서 자동으로 다시 만드는 것을 잠시 쉽니다. */
@@ -126,8 +127,13 @@ export function isCoolingDown(): boolean {
   return Date.now() - lastFailureAt < FAILURE_COOLDOWN_MS;
 }
 
+/**
+ * 순위는 항상 지금 것을 받아오고, 검색량은 오늘 조회한 적 없는 게임만 새로 조회합니다.
+ */
 async function buildSnapshot(): Promise<DashboardSnapshot> {
   const startedAt = Date.now();
+  const previous = await readSnapshot(true);
+  const reusable = previous && hasTodaysVolumes(previous) ? previous : null;
   const credentials = getNaverCredentials();
   const games = await fetchSteamTopGames(LIMIT);
   if (games.length === 0) throw new Error("스팀 인기 차트가 비어 있습니다.");
@@ -142,6 +148,7 @@ async function buildSnapshot(): Promise<DashboardSnapshot> {
   const unknown = rows.filter((r) => !r.isBuiltInAlias && !ai[r.appid]);
   const geminiKey = getGeminiApiKey();
   let aiFailed = false;
+  const newlySuggested = new Set<number>();
   if (geminiKey && unknown.length > 0) {
     const chunks: (typeof unknown)[] = [];
     for (let i = 0; i < unknown.length; i += MAX_AI_GAMES) {
@@ -157,6 +164,7 @@ async function buildSnapshot(): Promise<DashboardSnapshot> {
               en: suggestions[appid]?.en ?? [],
               updatedAt: startedAt,
             };
+            newlySuggested.add(appid);
           }
         } catch (err) {
           aiFailed = true;
@@ -167,7 +175,30 @@ async function buildSnapshot(): Promise<DashboardSnapshot> {
     await cacheSet(AI_KEY, ai, AI_TTL_MS);
   }
 
-  const { byAppId, queryKeys } = buildKeywordCandidates(rows, ai);
+  const reusedRows = new Map<number, GameDashboardRow>();
+  if (reusable) {
+    const previousRows = new Map(reusable.rows.map((r) => [r.appid, r]));
+    for (const game of games) {
+      const prev = previousRows.get(game.appid);
+      if (
+        prev &&
+        prev.nameKo === game.nameKo &&
+        prev.nameEn === game.nameEn &&
+        !newlySuggested.has(game.appid)
+      ) {
+        reusedRows.set(game.appid, { ...prev, ...game });
+      }
+    }
+  }
+
+  // 후보는 전체 목록으로 만들어야 비슷한 제목끼리 걸러지므로, 조회할 키만 추립니다.
+  const { byAppId, queryKeys: allKeys } = buildKeywordCandidates(rows, ai);
+  const neededKeys = new Set<string>();
+  for (const [appid, cands] of byAppId) {
+    if (reusedRows.has(appid)) continue;
+    for (const cand of [...cands.ko, ...cands.en]) neededKeys.add(cand.key);
+  }
+  const queryKeys = allKeys.filter((key) => neededKeys.has(key));
   const volumes: Record<string, NaverKeywordApiItem> = {};
   const failedKeys = new Set<string>();
   let leadingFailures = 0;
@@ -183,6 +214,7 @@ async function buildSnapshot(): Promise<DashboardSnapshot> {
       chunk.forEach((key) => failedKeys.add(key));
       leadingFailures += 1;
       if (
+        reusedRows.size === 0 &&
         Object.keys(volumes).length === 0 &&
         leadingFailures >= MAX_LEADING_FAILURES
       ) {
@@ -192,9 +224,12 @@ async function buildSnapshot(): Promise<DashboardSnapshot> {
   }
 
   const resolveRow = createRowResolver(byAppId, volumes, failedKeys);
-  const finalRows = rows.map((row) => resolveRow(row, true));
+  const finalRows = rows.map(
+    (row) => reusedRows.get(row.appid) ?? resolveRow(row, true)
+  );
   return {
     updatedAt: Date.now(),
+    volumesAt: reusable?.volumesAt ?? startedAt,
     rows: finalRows,
     aiFailed,
     complete: !finalRows.some(hasFailedVolume),

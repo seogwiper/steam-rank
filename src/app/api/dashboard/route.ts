@@ -2,7 +2,6 @@ import { waitUntil } from "@vercel/functions";
 import { NextRequest, NextResponse } from "next/server";
 import { guardApiRequest } from "@/lib/api-guard";
 import {
-  canRebuild,
   isCoolingDown,
   isStale,
   readSnapshot,
@@ -23,21 +22,21 @@ const MAX_REBUILDS_PER_MINUTE = 6;
  */
 export async function GET() {
   const snapshot = await readSnapshot();
-  if (!snapshot) {
-    return NextResponse.json({ code: "NO_SNAPSHOT" }, { status: 404 });
-  }
-  const refreshing = isStale(snapshot) && !isCoolingDown();
+  const refreshing = (!snapshot || isStale(snapshot)) && !isCoolingDown();
   if (refreshing) {
     waitUntil(
-      rebuildSnapshot(snapshot.updatedAt).catch((err) =>
+      rebuildSnapshot(snapshot?.updatedAt).catch((err) =>
         console.error("[dashboard] background refresh failed", err)
       )
     );
   }
+  if (!snapshot) {
+    return NextResponse.json({ code: "NO_SNAPSHOT" }, { status: 404 });
+  }
   return NextResponse.json({ ...snapshot, refreshing });
 }
 
-/** 결과가 없거나 새로고침을 눌렀을 때 새로 만듭니다. */
+/** 결과가 없거나 새로고침을 눌렀을 때 지금 순위로 새로 만듭니다. */
 export async function POST(request: NextRequest) {
   const blocked = await guardApiRequest(
     request,
@@ -48,9 +47,6 @@ export async function POST(request: NextRequest) {
 
   try {
     const current = await readSnapshot(true);
-    if (current && !canRebuild(current)) {
-      return NextResponse.json({ ...current, refreshing: false, reused: true });
-    }
     const snapshot = await rebuildSnapshot(current?.updatedAt);
     return NextResponse.json({ ...snapshot, refreshing: false });
   } catch (err) {

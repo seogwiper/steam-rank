@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Sparkles } from "lucide-react";
 import { AliasModal } from "./AliasModal";
 import { Header } from "./Header";
+import { AnalysisModal } from "./AnalysisModal";
 import { RankingTable } from "./RankingTable";
 import { buildDemoRows } from "@/lib/demo-data";
 import {
@@ -50,7 +51,6 @@ const MAX_REFRESH_POLLS = 3;
 
 type SharedResponse = Partial<DashboardSnapshot> & {
   refreshing?: boolean;
-  reused?: boolean;
 };
 
 /** 단건 재조회로 바뀌는 필드. 전체 조회가 진행 중이어도 이 값이 우선합니다. */
@@ -108,6 +108,7 @@ export function DashboardClient() {
   const [refreshingAppIds, setRefreshingAppIds] = useState<Set<number>>(
     new Set()
   );
+  const [analysisKeyword, setAnalysisKeyword] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -457,7 +458,7 @@ export function DashboardClient() {
           total: 0,
           label:
             mode === "refresh"
-              ? "최신 검색량을 확인하는 중... (최대 30초)"
+              ? "지금 스팀 순위를 가져오는 중..."
               : "Top 100 불러오는 중...",
         });
       }
@@ -484,6 +485,8 @@ export function DashboardClient() {
             "새로고침을 너무 자주 눌렀어요. 1분 뒤에 다시 시도해 주세요.";
         } else if (res.status === 403) {
           keepReason = "보안 확인에 실패해 기존 결과를 그대로 보여드려요.";
+        } else if (mode === "refresh" && !res.ok) {
+          keepReason = "지금 순위를 가져오지 못해 기존 결과를 보여드려요.";
         }
         if (res.ok) data = (await res.json()) as SharedResponse;
       } catch {
@@ -597,12 +600,7 @@ export function DashboardClient() {
       if (data.complete === false) {
         showToast("일부 게임은 조회에 실패해 '재조회 필요'로 표시했어요.");
       } else if (mode === "refresh") {
-        const minutes = Math.floor((Date.now() - data.updatedAt) / 60_000);
-        showToast(
-          data.reused && minutes > 0
-            ? `${minutes}분 전에 갱신된 최신 결과예요.`
-            : "최신 검색량으로 갱신했어요."
-        );
+        showToast("지금 스팀 순위로 갱신했어요.");
       }
       if (data.refreshing && polls < MAX_REFRESH_POLLS) {
         pollTimerRef.current = setTimeout(
@@ -644,6 +642,8 @@ export function DashboardClient() {
       if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
     };
   }, [commitIsDemo, commitRows, commitUpdatedAt, loadShared]);
+
+  const closeAnalysis = useCallback(() => setAnalysisKeyword(null), []);
 
   const handleRefresh = () => {
     void loadShared("refresh");
@@ -985,12 +985,19 @@ export function DashboardClient() {
           }
           onSaveInlineKeyword={handleSaveInlineKeyword}
           refreshingAppIds={refreshingAppIds}
+          onOpenAnalysis={setAnalysisKeyword}
         />
 
         <footer className="pt-2 text-center text-[12px] text-[#9A9086]">
           Steam Keyword Radar · 스팀 KR Top 100 &amp; 네이버 월간 검색량 분석 도구
         </footer>
       </main>
+      {analysisKeyword && (
+        <AnalysisModal
+          keyword={analysisKeyword}
+          onClose={closeAnalysis}
+        />
+      )}
 
       <AliasModal
         isOpen={isAliasModalOpen}

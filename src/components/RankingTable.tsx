@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { formatNumber, getRankDelta, hasFailedVolume } from "@/lib/keyword-utils";
 import type { GameDashboardRow, SortDirection, SortKey } from "@/lib/types";
+import { buildAnalysisUrl } from "./AnalysisModal";
 
 interface RankingTableProps {
   rows: GameDashboardRow[];
@@ -35,6 +36,7 @@ interface RankingTableProps {
     keywordEn: string
   ) => Promise<void>;
   refreshingAppIds: Set<number>;
+  onOpenAnalysis: (keyword: string) => void;
 }
 
 function SortableHeader({
@@ -111,6 +113,7 @@ export function RankingTable({
   onDownloadSelectedCsv,
   onSaveInlineKeyword,
   refreshingAppIds,
+  onOpenAnalysis,
 }: RankingTableProps) {
   const [editingAppId, setEditingAppId] = useState<number | null>(null);
   const [draftKo, setDraftKo] = useState("");
@@ -286,6 +289,11 @@ export function RankingTable({
                   const delta = getRankDelta(row.rank, row.lastWeekRank);
                   const isEditing = editingAppId === row.appid;
                   const isRowRefreshing = refreshingAppIds.has(row.appid);
+                  const analysisKeyword =
+                    (row.dominantLang === "en" && row.keywordEn) ||
+                    row.keywordKo ||
+                    row.keywordEn ||
+                    row.nameKo;
                   const naverSearchUrl = `https://search.naver.com/search.naver?query=${encodeURIComponent(
                     row.keywordKo || row.nameKo
                   )}`;
@@ -344,12 +352,20 @@ export function RankingTable({
 
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <span
-                                title={row.nameKo}
-                                className="min-w-0 text-[13px] font-semibold leading-snug text-[#2C2825] [overflow-wrap:anywhere] md:text-[13.5px]"
+                              <a
+                                href={buildAnalysisUrl(analysisKeyword)}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={(e) => {
+                                  // Ctrl/⌘ 클릭 등 새 탭 열기는 브라우저에 맡깁니다.
+                                  if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+                                  e.preventDefault();
+                                  onOpenAnalysis(analysisKeyword);
+                                }}
+                                className="min-w-0 text-[13px] font-semibold leading-snug text-[#2C2825] underline-offset-2 transition-colors [overflow-wrap:anywhere] hover:text-[#4A7856] hover:underline md:text-[13.5px]"
                               >
-                                {row.nameKo}
-                              </span>
+                                <span title={row.nameKo}>{row.nameKo}</span>
+                              </a>
 
                               {!isEditing && (
                                 <button
@@ -448,7 +464,9 @@ export function RankingTable({
 
                       {/* Consecutive Weeks */}
                       <td className="whitespace-nowrap px-2 py-3 text-center text-[12.5px] text-[#7A7067] tabular-nums">
-                        {row.consecutiveWeeks}주
+                        {row.consecutiveWeeks > 0
+                          ? `${row.consecutiveWeeks}주`
+                          : "-"}
                       </td>
 
                       {/* Korean Volume */}

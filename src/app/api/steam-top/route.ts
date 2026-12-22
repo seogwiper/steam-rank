@@ -5,6 +5,9 @@ import type { TopLimit } from "@/lib/types";
 export const dynamic = "force-dynamic";
 export const preferredRegion = "icn1";
 
+// 누구나 부를 수 있는 경로라 스팀에 요청이 몰리지 않도록 잠깐 재사용합니다.
+const REVALIDATE_SECONDS = 30;
+
 function parseLimit(raw: string | null): TopLimit {
   if (raw === "50") return 50;
   if (raw === "100") return 100;
@@ -16,7 +19,7 @@ export async function GET(request: NextRequest) {
   const limit = parseLimit(searchParams.get("limit"));
 
   try {
-    const games = await fetchSteamTopGames(limit);
+    const games = await fetchSteamTopGames(limit, REVALIDATE_SECONDS);
     return NextResponse.json({ limit, fetchedAt: Date.now(), games });
   } catch (err) {
     const message =
