@@ -10,14 +10,18 @@ import {
   buildCsvContent,
   buildInitialRow,
   computeCombinedRow,
-  extractMainTitle,
   formatNumber,
   getRankDelta,
-  hasHangul,
+  hasFailedVolume,
   resolveGameKeywords,
-  toNaverQueryKeyword,
 } from "@/lib/keyword-utils";
 import {
+  buildKeywordCandidates,
+  pickKeyword,
+  type PickedKeyword,
+} from "@/lib/keyword-candidates";
+import {
+  clearCachedDashboard,
   loadAiKeywordCache,
   loadCachedDashboard,
   loadCustomAliases,
@@ -37,6 +41,22 @@ import type {
 
 const FIXED_LIMIT = 100 as const;
 const NAVER_CLIENT_CHUNK_SIZE = 20;
+// 첫 요청부터 연달아 실패하면 키 오류나 장애로 보고 조회를 중단합니다.
+const MAX_LEADING_FAILURES = 3;
+
+/** 단건 재조회로 바뀌는 필드. 전체 조회가 진행 중이어도 이 값이 우선합니다. */
+type RowEdit = Pick<
+  GameDashboardRow,
+  | "keywordKo"
+  | "keywordEn"
+  | "queryKeyKo"
+  | "queryKeyEn"
+  | "isSameKeyword"
+  | "isCustomAlias"
+  | "isBuiltInAlias"
+  | "volumeKo"
+  | "volumeEn"
+>;
 
 function defaultDirectionFor(key: SortKey): SortDirection {
   if (key === "steamRank" || key === "name") return "asc";
@@ -106,11 +126,65 @@ export function DashboardClient() {
   // Selection, modal, inline refresh, toast
   const [selectedAppIds, setSelectedAppIds] = useState<Set<number>>(new Set());
   const [isAliasModalOpen, setIsAliasModalOpen] = useState(false);
-  const [refreshingAppId, setRefreshingAppId] = useState<number | null>(null);
+  const [refreshingAppIds, setRefreshingAppIds] = useState<Set<number>>(
+    new Set()
+  );
   const [toast, setToast] = useState<string | null>(null);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeRequestIdRef = useRef(0);
+
+  // 비동기 작업이 끝났을 때 오래된 값으로 덮어쓰지 않도록 최신 상태를 ref로 보관합니다.
+  const rowsRef = useRef<GameDashboardRow[]>([]);
+  const customAliasesRef = useRef<CustomAliasMap>({});
+  const updatedAtRef = useRef<number | null>(null);
+  const isFetchingRef = useRef(false);
+  const isDemoRef = useRef(false);
+  const editsDuringFetchRef = useRef<Map<number, RowEdit>>(new Map());
+
+  const commitRows = useCallback((next: GameDashboardRow[]) => {
+    rowsRef.current = next;
+    setRows(next);
+  }, []);
+
+  const commitAliases = useCallback((next: CustomAliasMap) => {
+    customAliasesRef.current = next;
+    setCustomAliases(next);
+    saveCustomAliases(next);
+  }, []);
+
+  const commitUpdatedAt = useCallback((next: number | null) => {
+    updatedAtRef.current = next;
+    setUpdatedAt(next);
+  }, []);
+
+  const commitIsDemo = useCallback((next: boolean) => {
+    isDemoRef.current = next;
+    setIsDemo(next);
+  }, []);
+
+  /** 모든 행이 정상 조회된 경우에만 6시간 캐시에 저장합니다. */
+  const persistRows = useCallback(() => {
+    if (isFetchingRef.current || isDemoRef.current || !updatedAtRef.current) {
+      return;
+    }
+    if (
+      rowsRef.current.some(
+        (row) =>
+          hasFailedVolume(row) ||
+          row.volumeKo.status !== "done" ||
+          row.volumeEn.status !== "done"
+      )
+    ) {
+      return;
+    }
+    saveCachedDashboard({
+      limit: FIXED_LIMIT,
+      updatedAt: updatedAtRef.current,
+      rows: rowsRef.current,
+      isDemo: false,
+    });
+  }, []);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -120,9 +194,17 @@ export function DashboardClient() {
 
   const fetchLiveDashboard = useCallback(async (aliases: CustomAliasMap) => {
     const requestId = ++activeRequestIdRef.current;
+    isFetchingRef.current = true;
+    editsDuringFetchRef.current = new Map();
+    const applyEdits = (list: GameDashboardRow[]) =>
+      list.map((row) => {
+        const edit = editsDuringFetchRef.current.get(row.appid);
+        return edit ? computeCombinedRow({ ...row, ...edit }) : row;
+      });
+
     setIsLoading(true);
     setIsFromCache(false);
-    setIsDemo(false);
+    commitIsDemo(false);
     setErrorBanner(null);
     setSelectedAppIds(new Set());
     setProgress({
@@ -157,7 +239,7 @@ export function DashboardClient() {
         };
       });
 
-      setRows(initialRows);
+      commitRows(applyEdits(initialRows));
 
       // 1단계: 전체 100개 게임에 대해 AI 키워드 추출 (localStorage 캐시된 appid는 재호출 생략)
       const aiCache = loadAiKeywordCache();
@@ -228,168 +310,52 @@ export function DashboardClient() {
       if (activeRequestIdRef.current !== requestId) return;
 
       // 2단계: 게임별 한글/영문 후보 키워드 수집 (중복 제거)
-      interface CandidateEntry {
-        display: string;
-        key: string;
-      }
-      const candidatesByAppId = new Map<
-        number,
-        { ko: CandidateEntry[]; en: CandidateEntry[] }
-      >();
-
-      const uniqueQueryKeys: string[] = [];
-      const seen = new Set<string>();
-      const pushKey = (k: string) => {
-        if (k && !seen.has(k)) {
-          seen.add(k);
-          uniqueQueryKeys.push(k);
-        }
-      };
-
-      const addCandidate = (
-        list: CandidateEntry[],
-        display: string
-      ) => {
-        const key = toNaverQueryKeyword(display);
-        if (!key) return;
-        if (list.some((c) => c.key === key)) return;
-        list.push({ display: display.trim(), key });
-        pushKey(key);
-      };
-
-      for (const r of initialRows) {
-        const koList: CandidateEntry[] = [];
-        const enList: CandidateEntry[] = [];
-
-        // 기본 정제/사전 키워드 우선 등록
-        if (r.keywordKo) addCandidate(koList, r.keywordKo);
-        if (r.keywordEn && !r.isSameKeyword) addCandidate(enList, r.keywordEn);
-
-        if (!r.isCustomAlias) {
-          // AI 추출 후보 추가 (전부 적용)
-          const aiEntry = aiCache[r.appid];
-          if (aiEntry) {
-            for (const k of aiEntry.ko) {
-              if (hasHangul(k)) addCandidate(koList, k);
-            }
-            for (const e of aiEntry.en) {
-              if (!hasHangul(e)) addCandidate(enList, e);
-            }
-          }
-
-          // 부제(:, -, ～) 앞 메인 타이틀 폴백 후보 추가
-          const mainKo = extractMainTitle(r.nameKo);
-          if (mainKo && hasHangul(mainKo)) addCandidate(koList, mainKo);
-          const mainEn = extractMainTitle(r.nameEn);
-          if (mainEn && !hasHangul(mainEn)) addCandidate(enList, mainEn);
-        }
-
-        candidatesByAppId.set(r.appid, { ko: koList, en: enList });
-      }
-
-      const pickBestCandidate = (
-        list: CandidateEntry[],
-        map: Record<string, NaverKeywordApiItem>
-      ): { entry: CandidateEntry; item?: NaverKeywordApiItem } | null => {
-        if (list.length === 0) return null;
-        let bestEntry = list[0];
-        let bestItem = map[bestEntry.key];
-
-        for (let i = 1; i < list.length; i++) {
-          const entry = list[i];
-          const item = map[entry.key];
-          if (item && item.total > (bestItem?.total ?? 0)) {
-            bestEntry = entry;
-            bestItem = item;
-          }
-        }
-        return { entry: bestEntry, item: bestItem };
-      };
-
+      const { byAppId: candidatesByAppId, queryKeys: uniqueQueryKeys } =
+        buildKeywordCandidates(initialRows, aiCache);
       const failedKeys = new Set<string>();
 
-      const resolveRowWithMap = (
+      const resolveVolume = (
+        base: KeywordVolume,
+        picked: PickedKeyword | null,
+        finalize: boolean
+      ): KeywordVolume => {
+        const next = {
+          ...base,
+          keyword: picked?.entry.display ?? "",
+          queryKey: picked?.entry.key ?? "",
+        };
+        if (picked?.failed) return { ...next, status: "error" };
+        if (picked?.item || finalize) return applyVolumeItem(next, picked?.item);
+        return next;
+      };
+
+      const resolveRow = (
         row: GameDashboardRow,
-        map: Record<string, NaverKeywordApiItem>,
         finalize: boolean
       ): GameDashboardRow => {
         const cands = candidatesByAppId.get(row.appid);
-        const bestKo = cands ? pickBestCandidate(cands.ko, map) : null;
-        const bestEn = cands ? pickBestCandidate(cands.en, map) : null;
-
-        const koItem = bestKo?.item;
-        const enItem = bestEn?.item;
-        if (!finalize && !koItem && !enItem) return row;
-
-        const nextKeywordKo = bestKo?.entry.display ?? "";
-        const nextQueryKeyKo = bestKo?.entry.key ?? "";
-        const nextKeywordEn = bestEn?.entry.display ?? "";
-        const nextQueryKeyEn = bestEn?.entry.key ?? "";
-        const nextIsSame = Boolean(
-          nextQueryKeyKo && nextQueryKeyEn && nextQueryKeyKo === nextQueryKeyEn
-        );
-
-        const koFailed =
-          finalize &&
-          !koItem &&
-          Boolean(
-            cands?.ko.length && cands.ko.every((c) => failedKeys.has(c.key))
-          );
-        const enFailed =
-          finalize &&
-          !nextIsSame &&
-          !enItem &&
-          Boolean(
-            cands?.en.length && cands.en.every((c) => failedKeys.has(c.key))
-          );
+        const ko = pickKeyword(cands?.ko ?? [], volumeMap, failedKeys);
+        const en = pickKeyword(cands?.en ?? [], volumeMap, failedKeys);
+        const queryKeyKo = ko?.entry.key ?? "";
+        const queryKeyEn = en?.entry.key ?? "";
 
         return computeCombinedRow({
           ...row,
-          keywordKo: nextKeywordKo,
-          keywordEn: nextKeywordEn,
-          queryKeyKo: nextQueryKeyKo,
-          queryKeyEn: nextQueryKeyEn,
-          isSameKeyword: nextIsSame,
-          volumeKo: koFailed
-            ? {
-                ...row.volumeKo,
-                keyword: nextKeywordKo,
-                queryKey: nextQueryKeyKo,
-                status: "error",
-              }
-            : koItem || finalize
-            ? applyVolumeItem(
-                {
-                  ...row.volumeKo,
-                  keyword: nextKeywordKo,
-                  queryKey: nextQueryKeyKo,
-                },
-                koItem
-              )
-            : row.volumeKo,
-          volumeEn: enFailed
-            ? {
-                ...row.volumeEn,
-                keyword: nextKeywordEn,
-                queryKey: nextQueryKeyEn,
-                status: "error",
-              }
-            : enItem || finalize
-            ? applyVolumeItem(
-                {
-                  ...row.volumeEn,
-                  keyword: nextKeywordEn,
-                  queryKey: nextQueryKeyEn,
-                },
-                nextIsSame ? koItem : enItem
-              )
-            : row.volumeEn,
+          keywordKo: ko?.entry.display ?? "",
+          keywordEn: en?.entry.display ?? "",
+          queryKeyKo,
+          queryKeyEn,
+          isSameKeyword: Boolean(queryKeyKo && queryKeyKo === queryKeyEn),
+          volumeKo: resolveVolume(row.volumeKo, ko, finalize),
+          volumeEn: resolveVolume(row.volumeEn, en, finalize),
         });
       };
 
       const volumeMap: Record<string, NaverKeywordApiItem> = {};
       let missingApiKeys = false;
       let failedChunks = 0;
+      let succeededChunks = 0;
+      let lastFailure = "";
 
       setProgress({
         current: 0,
@@ -427,13 +393,21 @@ export function DashboardClient() {
 
           if (!naverRes.ok) {
             failedChunks += 1;
+            lastFailure = naverJson.error ?? "";
             chunk.forEach((k) => failedKeys.add(k));
           } else if (naverJson.results) {
+            succeededChunks += 1;
             Object.assign(volumeMap, naverJson.results);
           }
         } catch {
           failedChunks += 1;
+          lastFailure = "네트워크 연결을 확인해 주세요.";
           chunk.forEach((k) => failedKeys.add(k));
+        }
+
+        if (succeededChunks === 0 && failedChunks >= MAX_LEADING_FAILURES) {
+          uniqueQueryKeys.forEach((k) => failedKeys.add(k));
+          break;
         }
 
         const completedGames = Math.min(
@@ -449,9 +423,7 @@ export function DashboardClient() {
           label: "네이버 검색량 조회 중...",
         });
 
-        setRows((prev) =>
-          prev.map((row) => resolveRowWithMap(row, volumeMap, false))
-        );
+        commitRows(applyEdits(initialRows.map((row) => resolveRow(row, false))));
       }
 
       if (activeRequestIdRef.current !== requestId) return;
@@ -464,26 +436,25 @@ export function DashboardClient() {
             volumeEn: { ...row.volumeEn, status: "idle" as const },
           };
         }
-        return resolveRowWithMap(row, volumeMap, true);
+        return resolveRow(row, true);
       });
 
-      const now = Date.now();
-      setRows(finalRows);
-      setUpdatedAt(now);
+      commitRows(applyEdits(finalRows));
+      commitUpdatedAt(Date.now());
+      isFetchingRef.current = false;
 
-      if (!missingApiKeys) {
-        if (failedChunks === 0) {
-          saveCachedDashboard({
-            limit: FIXED_LIMIT,
-            updatedAt: now,
-            rows: finalRows,
-            isDemo: false,
-          });
-        } else {
-          showToast(
-            `일부 배치(${failedChunks}건)가 지연되어 '재조회 필요'로 표시되었습니다.`
-          );
-        }
+      if (missingApiKeys) return;
+      if (failedChunks === 0) {
+        persistRows();
+      } else if (succeededChunks === 0) {
+        setErrorBanner({
+          type: "error",
+          message: `네이버 검색량을 조회하지 못했습니다. ${lastFailure}`.trim(),
+        });
+      } else {
+        showToast(
+          `일부 배치(${failedChunks}건)가 실패해 '재조회 필요'로 표시했어요.`
+        );
       }
     } catch (err) {
       if (activeRequestIdRef.current !== requestId) return;
@@ -494,39 +465,40 @@ export function DashboardClient() {
       setErrorBanner({ type: "error", message });
     } finally {
       if (activeRequestIdRef.current === requestId) {
+        isFetchingRef.current = false;
         setIsLoading(false);
         setProgress(null);
       }
     }
-  }, [showToast]);
+  }, [commitIsDemo, commitRows, commitUpdatedAt, persistRows, showToast]);
 
   // Initial mount: hydrate aliases and check 6-hour Top 100 cache
   useEffect(() => {
     const storedAliases = loadCustomAliases();
+    customAliasesRef.current = storedAliases;
     setCustomAliases(storedAliases);
 
     const cached = loadCachedDashboard(FIXED_LIMIT);
     if (cached && cached.rows.length > 0) {
-      setRows(cached.rows);
-      setUpdatedAt(cached.updatedAt);
+      commitRows(cached.rows);
+      commitUpdatedAt(cached.updatedAt);
       setIsFromCache(true);
-      setIsDemo(Boolean(cached.isDemo));
+      commitIsDemo(Boolean(cached.isDemo));
       setIsLoading(false);
     } else {
       void fetchLiveDashboard(storedAliases);
     }
-  }, [fetchLiveDashboard]);
+  }, [commitIsDemo, commitRows, commitUpdatedAt, fetchLiveDashboard]);
 
   const handleRefresh = () => {
-    void fetchLiveDashboard(customAliases);
+    void fetchLiveDashboard(customAliasesRef.current);
   };
 
   const handleLoadDemo = () => {
     const demoRows = buildDemoRows(customAliases);
-    const now = Date.now();
-    setRows(demoRows);
-    setUpdatedAt(now);
-    setIsDemo(true);
+    commitRows(demoRows);
+    commitUpdatedAt(Date.now());
+    commitIsDemo(true);
     setIsFromCache(false);
     setErrorBanner(null);
     setSelectedAppIds(new Set());
@@ -549,24 +521,44 @@ export function DashboardClient() {
     keywordKo: string,
     keywordEn: string
   ) => {
-    const targetRow = rows.find((r) => r.appid === appid);
+    const targetRow = rowsRef.current.find((r) => r.appid === appid);
     if (!targetRow) return;
 
     const nextAliases: CustomAliasMap = {
-      ...customAliases,
+      ...customAliasesRef.current,
       [appid]: {
         keywordKo: keywordKo || targetRow.keywordKo,
         keywordEn: keywordEn || targetRow.keywordEn,
         updatedAt: Date.now(),
       },
     };
-    setCustomAliases(nextAliases);
-    saveCustomAliases(nextAliases);
+    commitAliases(nextAliases);
 
     const resolved = resolveGameKeywords(targetRow, nextAliases);
+    const label = resolved.keywordKo || resolved.keywordEn;
 
-    if (isDemo) {
-      const updatedRows = rows.map((r) =>
+    const applyEdit = (volumeKo: KeywordVolume, volumeEn: KeywordVolume) => {
+      const edit: RowEdit = { ...resolved, volumeKo, volumeEn };
+      if (isFetchingRef.current) editsDuringFetchRef.current.set(appid, edit);
+      commitRows(
+        rowsRef.current.map((r) =>
+          r.appid === appid ? computeCombinedRow({ ...r, ...edit }) : r
+        )
+      );
+    };
+    const baseKo: KeywordVolume = {
+      ...targetRow.volumeKo,
+      keyword: resolved.keywordKo,
+      queryKey: resolved.queryKeyKo,
+    };
+    const baseEn: KeywordVolume = {
+      ...targetRow.volumeEn,
+      keyword: resolved.keywordEn,
+      queryKey: resolved.queryKeyEn,
+    };
+
+    if (isDemoRef.current) {
+      const updatedRows = rowsRef.current.map((r) =>
         r.appid === appid
           ? computeCombinedRow({
               ...r,
@@ -584,12 +576,12 @@ export function DashboardClient() {
             })
           : r
       );
-      setRows(updatedRows);
-      showToast(`'${resolved.keywordKo}' 키워드를 저장했어요 (데모 모드).`);
+      commitRows(updatedRows);
+      showToast(`'${label}' 키워드를 저장했어요 (데모 모드).`);
       return;
     }
 
-    setRefreshingAppId(appid);
+    setRefreshingAppIds((prev) => new Set(prev).add(appid));
     try {
       const keysToFetch = resolved.isSameKeyword
         ? [resolved.queryKeyKo]
@@ -614,48 +606,24 @@ export function DashboardClient() {
         ? koItem
         : json.results[resolved.queryKeyEn];
 
-      const updatedRows = rows.map((r) => {
-        if (r.appid !== appid) return r;
-        return computeCombinedRow({
-          ...r,
-          ...resolved,
-          volumeKo: applyVolumeItem(
-            {
-              ...r.volumeKo,
-              keyword: resolved.keywordKo,
-              queryKey: resolved.queryKeyKo,
-            },
-            koItem
-          ),
-          volumeEn: applyVolumeItem(
-            {
-              ...r.volumeEn,
-              keyword: resolved.keywordEn,
-              queryKey: resolved.queryKeyEn,
-            },
-            enItem
-          ),
-        });
-      });
-
-      setRows(updatedRows);
-      if (updatedAt) {
-        saveCachedDashboard({
-          limit: FIXED_LIMIT,
-          updatedAt,
-          rows: updatedRows,
-          isDemo: false,
-        });
-      }
-      showToast(`'${resolved.keywordKo}' 검색량을 최신화했어요.`);
+      applyEdit(applyVolumeItem(baseKo, koItem), applyVolumeItem(baseEn, enItem));
+      persistRows();
+      showToast(`'${label}' 검색량을 최신화했어요.`);
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
           : "키워드 재조회 중 오류가 발생했습니다.";
+      // 키워드는 저장됐지만 검색량을 모르는 상태이므로, 이전 값 대신 실패로 표시합니다.
+      applyEdit({ ...baseKo, status: "error" }, { ...baseEn, status: "error" });
+      if (!isFetchingRef.current) clearCachedDashboard(FIXED_LIMIT);
       showToast(msg);
     } finally {
-      setRefreshingAppId(null);
+      setRefreshingAppIds((prev) => {
+        const next = new Set(prev);
+        next.delete(appid);
+        return next;
+      });
     }
   };
 
@@ -665,17 +633,16 @@ export function DashboardClient() {
     keywordEn?: string
   ) => {
     const nextAliases: CustomAliasMap = {
-      ...customAliases,
+      ...customAliasesRef.current,
       [appid]: {
         keywordKo,
         keywordEn,
         updatedAt: Date.now(),
       },
     };
-    setCustomAliases(nextAliases);
-    saveCustomAliases(nextAliases);
+    commitAliases(nextAliases);
 
-    const exists = rows.some((r) => r.appid === appid);
+    const exists = rowsRef.current.some((r) => r.appid === appid);
     if (exists) {
       void handleSaveInlineKeyword(appid, keywordKo, keywordEn ?? "");
     } else {
@@ -684,28 +651,17 @@ export function DashboardClient() {
   };
 
   const handleDeleteModalAlias = (appid: number) => {
-    const nextAliases = { ...customAliases };
+    const nextAliases = { ...customAliasesRef.current };
     delete nextAliases[appid];
-    setCustomAliases(nextAliases);
-    saveCustomAliases(nextAliases);
+    commitAliases(nextAliases);
     showToast("커스텀 매핑을 삭제했어요. 새로고침 시 기본 사전이 적용됩니다.");
   };
 
   // Filtered & sorted rows
-  const filteredRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-
-    const filtered = q
-      ? rows.filter((row) =>
-          `${row.nameKo} ${row.nameEn} ${row.keywordKo} ${row.keywordEn}`
-            .toLowerCase()
-            .includes(q)
-        )
-      : rows;
-
+  const sortedRows = useMemo(() => {
     const mult = sortDir === "asc" ? 1 : -1;
 
-    return [...filtered].sort((a, b) => {
+    return [...rows].sort((a, b) => {
       let cmp = 0;
       switch (sortKey) {
         case "steamRank":
@@ -747,7 +703,20 @@ export function DashboardClient() {
       }
       return cmp !== 0 ? cmp * mult : a.rank - b.rank;
     });
-  }, [rows, searchQuery, sortKey, sortDir]);
+  }, [rows, sortKey, sortDir]);
+
+  const filteredRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return sortedRows;
+    return sortedRows.filter((row) =>
+      `${row.nameKo} ${row.nameEn} ${row.keywordKo} ${row.keywordEn}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [sortedRows, searchQuery]);
+
+  // 검색으로 가려진 행도 "N개 선택됨"에 포함되므로 전체 목록에서 찾습니다.
+  const selectedRows = sortedRows.filter((r) => selectedAppIds.has(r.appid));
 
   const handleToggleSelect = (appid: number) => {
     setSelectedAppIds((prev) => {
@@ -778,7 +747,10 @@ export function DashboardClient() {
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    const dateStr = new Date().toISOString().slice(0, 10);
+    // sv-SE 로케일은 YYYY-MM-DD 형식
+    const dateStr = new Date().toLocaleDateString("sv-SE", {
+      timeZone: "Asia/Seoul",
+    });
     a.href = url;
     a.download = `steam-rank-${suffix}-${dateStr}.csv`;
     a.click();
@@ -787,9 +759,13 @@ export function DashboardClient() {
   };
 
   const handleCopySelectedKeywords = async () => {
-    const selected = filteredRows.filter((r) => selectedAppIds.has(r.appid));
-    const keywords = selected.map((r) => r.keywordKo).filter(Boolean);
-    if (keywords.length === 0) return;
+    const keywords = selectedRows
+      .map((r) => r.keywordKo || r.keywordEn)
+      .filter(Boolean);
+    if (keywords.length === 0) {
+      showToast("복사할 키워드가 없어요.");
+      return;
+    }
 
     try {
       await navigator.clipboard.writeText(keywords.join(", "));
@@ -847,13 +823,10 @@ export function DashboardClient() {
           onClearSelection={() => setSelectedAppIds(new Set())}
           onCopySelectedKeywords={handleCopySelectedKeywords}
           onDownloadSelectedCsv={() =>
-            triggerCsvDownload(
-              filteredRows.filter((r) => selectedAppIds.has(r.appid)),
-              "selected"
-            )
+            triggerCsvDownload(selectedRows, "selected")
           }
           onSaveInlineKeyword={handleSaveInlineKeyword}
-          refreshingAppId={refreshingAppId}
+          refreshingAppIds={refreshingAppIds}
         />
 
         <footer className="pt-2 text-center text-[12px] text-[#9A9086]">

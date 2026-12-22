@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { guardApiRequest } from "@/lib/api-guard";
 import { parseNaverCount, toNaverQueryKeyword } from "@/lib/keyword-utils";
 import type { NaverKeywordApiItem } from "@/lib/types";
 
@@ -11,6 +12,8 @@ const KEYWORD_TOOL_PATH = "/keywordstool";
 const BATCH_SIZE = 5;
 const BATCH_DELAY_MS = 260;
 const MAX_RETRIES = 3;
+const MAX_KEYWORDS_PER_REQUEST = 20;
+const MAX_REQUESTS_PER_MINUTE = 60;
 
 interface NaverRawKeywordEntry {
   relKeyword?: string;
@@ -202,6 +205,13 @@ async function fetchNaverBatch(
 }
 
 export async function POST(request: NextRequest) {
+  const blocked = guardApiRequest(
+    request,
+    "naver-keywords",
+    MAX_REQUESTS_PER_MINUTE
+  );
+  if (blocked) return blocked;
+
   const apiKey = (
     process.env.NAVER_AD_API_KEY ||
     process.env.NAVER_API_KEY ||
@@ -248,6 +258,15 @@ export async function POST(request: NextRequest) {
   if (!Array.isArray(body.keywords)) {
     return NextResponse.json(
       { error: "keywords 배열이 필요합니다." },
+      { status: 400 }
+    );
+  }
+
+  if (body.keywords.length > MAX_KEYWORDS_PER_REQUEST) {
+    return NextResponse.json(
+      {
+        error: `키워드는 한 번에 ${MAX_KEYWORDS_PER_REQUEST}개까지 조회할 수 있습니다.`,
+      },
       { status: 400 }
     );
   }

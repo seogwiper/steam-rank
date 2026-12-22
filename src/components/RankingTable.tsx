@@ -14,7 +14,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { formatNumber, getRankDelta } from "@/lib/keyword-utils";
+import { formatNumber, getRankDelta, hasFailedVolume } from "@/lib/keyword-utils";
 import type { GameDashboardRow, SortDirection, SortKey } from "@/lib/types";
 
 interface RankingTableProps {
@@ -34,7 +34,7 @@ interface RankingTableProps {
     keywordKo: string,
     keywordEn: string
   ) => Promise<void>;
-  refreshingAppId: number | null;
+  refreshingAppIds: Set<number>;
 }
 
 function SortableHeader({
@@ -110,7 +110,7 @@ export function RankingTable({
   onCopySelectedKeywords,
   onDownloadSelectedCsv,
   onSaveInlineKeyword,
-  refreshingAppId,
+  refreshingAppIds,
 }: RankingTableProps) {
   const [editingAppId, setEditingAppId] = useState<number | null>(null);
   const [draftKo, setDraftKo] = useState("");
@@ -133,7 +133,8 @@ export function RankingTable({
 
   const handleSave = async (appid: number) => {
     await onSaveInlineKeyword(appid, draftKo.trim(), draftEn.trim());
-    setEditingAppId(null);
+    // 저장을 기다리는 동안 다른 행을 열었다면 그 편집창은 닫지 않습니다.
+    setEditingAppId((current) => (current === appid ? null : current));
   };
 
   return (
@@ -284,7 +285,7 @@ export function RankingTable({
                   const checked = selectedAppIds.has(row.appid);
                   const delta = getRankDelta(row.rank, row.lastWeekRank);
                   const isEditing = editingAppId === row.appid;
-                  const isRowRefreshing = refreshingAppId === row.appid;
+                  const isRowRefreshing = refreshingAppIds.has(row.appid);
                   const naverSearchUrl = `https://search.naver.com/search.naver?query=${encodeURIComponent(
                     row.keywordKo || row.nameKo
                   )}`;
@@ -519,17 +520,25 @@ export function RankingTable({
                                 영문 우세
                               </span>
                             )}
-                            <span className="whitespace-nowrap text-[14px] font-bold text-[#2C2825]">
-                              {row.combinedTotal === 0 &&
-                              row.volumeKo.isUnderTen
-                                ? "< 10"
-                                : formatNumber(row.combinedTotal)}
-                            </span>
+                            {hasFailedVolume(row) ? (
+                              <span className="text-[12px] text-[#B5ABA1]">
+                                -
+                              </span>
+                            ) : (
+                              <span className="whitespace-nowrap text-[14px] font-bold text-[#2C2825]">
+                                {row.combinedTotal === 0 &&
+                                row.volumeKo.isUnderTen
+                                  ? "< 10"
+                                  : formatNumber(row.combinedTotal)}
+                              </span>
+                            )}
                           </div>
-                          <PcMobileMiniBar
-                            pc={row.combinedPc}
-                            mobile={row.combinedMobile}
-                          />
+                          {!hasFailedVolume(row) && (
+                            <PcMobileMiniBar
+                              pc={row.combinedPc}
+                              mobile={row.combinedMobile}
+                            />
+                          )}
                         </div>
                       </td>
 

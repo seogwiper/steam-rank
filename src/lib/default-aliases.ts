@@ -55,7 +55,7 @@ export const DEFAULT_KOREAN_ALIASES: BuiltInAlias[] = [
   { appid: 2208920, matchEn: "Assassin's Creed Valhalla", ko: "어쌔신크리드발할라" },
   { appid: 812140, matchEn: "Assassin's Creed Odyssey", ko: "어쌔신크리드오디세이" },
   { appid: 1384160, matchEn: "GUILTY GEAR STRIVE", ko: "길티기어스트라이브" },
-  { appid: 3679080, matchEn: "The Seven Deadly Sins Origin", ko: "일곱개의대죄" },
+  { appid: 3679080, matchEn: "The Seven Deadly Sins Origin", ko: "일곱개의대죄오리진" },
   { appid: 381210, matchEn: "Dead by Daylight", ko: "데드바이데이라이트" },
   { appid: 1551360, matchEn: "Forza Horizon 5", ko: "포르자호라이즌5" },
   { appid: 1203220, matchEn: "NARAKA BLADEPOINT", ko: "나라카블레이드포인트" },
@@ -83,5 +83,9 @@ export const DEFAULT_KOREAN_ALIASES: BuiltInAlias[] = [
   { appid: 1222670, matchEn: "The Sims 4", ko: "심즈4" },
   { appid: 3321460, matchEn: "Crimson Desert", ko: "붉은사막" },
   { appid: 2868840, matchEn: "Slay the Spire 2", ko: "슬레이더스파이어2" },
+  { appid: 1030300, matchEn: "Hollow Knight Silksong", ko: "할로우나이트실크송" },
+  { appid: 3008130, matchEn: "Dying Light The Beast", ko: "다잉라이트더비스트" },
+  { appid: 2138330, matchEn: "Cyberpunk 2077 Phantom Liberty", ko: "팬텀리버티" },
+  { appid: 4435490, matchEn: "Call of Duty Modern Warfare 4", ko: "모던워페어4" },
   { appid: 646570, matchEn: "Slay the Spire", ko: "슬레이더스파이어" },
 ];

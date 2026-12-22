@@ -27,12 +27,11 @@ const EDITION_PATTERNS: RegExp[] = [
   /\bseason\s+pass\b/gi,
   /\bbundle\b/gi,
   /\bpack\b/gi,
-  /\b디럭스\s*에디션\b/g,
-  /\b얼티밋\s*에디션\b/g,
-  /\b스탠다드\s*에디션\b/g,
-  /\b리마스터\b/g,
-  /\b번들\b/g,
 ];
+
+// JS 정규식의 \b는 한글 경계를 인식하지 못하므로 공백/문자열 끝을 기준으로 매칭합니다.
+const KOREAN_EDITION_PATTERN =
+  /(^|\s)(?:(?:디럭스|얼티밋|얼티메이트|스탠다드|스탠더드|골드|프리미엄|스페셜|컴플리트|디피니티브|인핸스드)\s*(?:에디션|판)|리마스터(?:드|판)?|인핸스드|번들)(?=\s|$)/g;
 
 /**
  * 전각 영문/숫자(０-９, Ａ-Ｚ, ａ-ｚ)를 반각으로 변환합니다. (예: 진격의거인３ -> 진격의거인3)
@@ -65,6 +64,7 @@ export function normalizeKeyword(raw: string): string {
   for (const pattern of EDITION_PATTERNS) {
     cleaned = cleaned.replace(pattern, " ");
   }
+  cleaned = cleaned.replace(KOREAN_EDITION_PATTERN, " ");
 
   return cleaned.replace(/\s+/g, " ").trim();
 }
@@ -201,17 +201,16 @@ export function createEmptyVolume(
 
 /**
  * 내장 기본 사전에서 appid 또는 정제된 영문명으로 한글 별칭을 찾습니다.
+ * 부제를 뗀 제목으로는 찾지 않습니다. (후속작·DLC에 본편 이름이 붙는 것을 방지)
  */
 export function findBuiltInAlias(appid: number, nameEn: string): string | null {
   const byId = DEFAULT_KOREAN_ALIASES.find((item) => item.appid === appid);
   if (byId) return byId.ko;
 
   const normEn = normalizeKeyword(nameEn).toLowerCase();
-  const mainEn = extractMainTitle(nameEn).toLowerCase();
-  const byName = DEFAULT_KOREAN_ALIASES.find((item) => {
-    const target = normalizeKeyword(item.matchEn).toLowerCase();
-    return target === normEn || (mainEn && target === mainEn);
-  });
+  const byName = DEFAULT_KOREAN_ALIASES.find(
+    (item) => normalizeKeyword(item.matchEn).toLowerCase() === normEn
+  );
   return byName ? byName.ko : null;
 }
 
@@ -281,6 +280,14 @@ export function resolveGameKeywords(
   };
 }
 
+/** 조회에 실패한 키워드가 있어 합산 검색량을 믿을 수 없는 행인지 확인합니다. */
+export function hasFailedVolume(row: GameDashboardRow): boolean {
+  return (
+    (Boolean(row.queryKeyKo) && row.volumeKo.status === "error") ||
+    (Boolean(row.queryKeyEn) && row.volumeEn.status === "error")
+  );
+}
+
 /**
  * 한글/영문 검색량으로부터 중복 합산을 방지한 최종 합산 수치를 계산합니다.
  */
@@ -295,7 +302,9 @@ export function computeCombinedRow(row: GameDashboardRow): GameDashboardRow {
   const combinedTotal = combinedPc + combinedMobile;
 
   let dominantLang: GameDashboardRow["dominantLang"] = "none";
-  if (row.isSameKeyword) {
+  if (hasFailedVolume(row)) {
+    dominantLang = "none";
+  } else if (row.isSameKeyword) {
     dominantLang = combinedTotal > 0 ? "same" : "none";
   } else if (row.queryKeyKo && !row.queryKeyEn) {
     dominantLang = row.volumeKo.total > 0 ? "ko" : "none";
@@ -389,8 +398,12 @@ export function buildCsvContent(rows: GameDashboardRow[]): string {
     return str;
   };
 
-  const lines = rows.map((r) =>
-    [
+  const FAILED = "조회실패";
+  const lines = rows.map((r) => {
+    const koFailed = Boolean(r.queryKeyKo) && r.volumeKo.status === "error";
+    const enFailed = Boolean(r.queryKeyEn) && r.volumeEn.status === "error";
+    const anyFailed = koFailed || enFailed;
+    return [
       r.rank,
       r.lastWeekRank || "NEW",
       `${r.consecutiveWeeks}주`,
@@ -400,21 +413,21 @@ export function buildCsvContent(rows: GameDashboardRow[]): string {
       r.discountPercent,
       r.formattedPrice,
       r.keywordKo,
-      r.volumeKo.pcDisplay,
-      r.volumeKo.mobileDisplay,
-      r.volumeKo.total,
+      koFailed ? FAILED : r.volumeKo.pcDisplay,
+      koFailed ? FAILED : r.volumeKo.mobileDisplay,
+      koFailed ? FAILED : r.volumeKo.total,
       r.isSameKeyword ? "동일" : r.keywordEn,
-      r.isSameKeyword ? "-" : r.volumeEn.pcDisplay,
-      r.isSameKeyword ? "-" : r.volumeEn.mobileDisplay,
-      r.isSameKeyword ? "-" : r.volumeEn.total,
-      r.combinedPc,
-      r.combinedMobile,
-      r.combinedTotal,
+      r.isSameKeyword ? "-" : enFailed ? FAILED : r.volumeEn.pcDisplay,
+      r.isSameKeyword ? "-" : enFailed ? FAILED : r.volumeEn.mobileDisplay,
+      r.isSameKeyword ? "-" : enFailed ? FAILED : r.volumeEn.total,
+      anyFailed ? FAILED : r.combinedPc,
+      anyFailed ? FAILED : r.combinedMobile,
+      anyFailed ? FAILED : r.combinedTotal,
       r.storeUrl,
     ]
       .map(escapeCsv)
-      .join(",")
-  );
+      .join(",");
+  });
 
   return "\uFEFF" + [headers.join(","), ...lines].join("\r\n");
 }

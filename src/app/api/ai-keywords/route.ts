@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { guardApiRequest } from "@/lib/api-guard";
 import { toNaverQueryKeyword } from "@/lib/keyword-utils";
 
 export const dynamic = "force-dynamic";
 export const preferredRegion = "icn1";
+
+const MAX_REQUESTS_PER_MINUTE = 12;
+const MAX_TITLE_LENGTH = 200;
 
 interface AiGameInput {
   appid: number;
@@ -21,7 +25,13 @@ const GEMINI_ENDPOINTS = [
   "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent",
 ];
 
-function sanitizeCandidate(raw: string, lang: "ko" | "en"): string {
+const GENERIC_SUFFIX = /\s*(?:게임|스팀|steam|game|download|다운로드)$/i;
+
+function sanitizeCandidate(
+  raw: string,
+  lang: "ko" | "en",
+  sourceTitle: string
+): string {
   if (!raw || typeof raw !== "string") return "";
   let cleaned = raw
     .replace(/[®™©:\-—–/·•|!?~～_+*[\]{}()<>"'`.,]/g, " ")
@@ -30,8 +40,10 @@ function sanitizeCandidate(raw: string, lang: "ko" | "en"): string {
 
   // "붉은사막en", "엘든링kr" 같은 잘못된 언어 접미사 제거
   cleaned = cleaned.replace(/([가-힣])\s*(?:en|kr|ko)$/i, "$1").trim();
-  // 불필요한 일반 접미사 제거
-  cleaned = cleaned.replace(/\s*(?:게임|스팀|steam|game|download|다운로드)$/i, "").trim();
+  // 불필요한 일반 접미사 제거 (원래 제목이 "...of Steam"처럼 끝나면 유지)
+  if (!GENERIC_SUFFIX.test(sourceTitle.trim())) {
+    cleaned = cleaned.replace(GENERIC_SUFFIX, "").trim();
+  }
 
   if (!cleaned) return "";
   const key = toNaverQueryKeyword(cleaned);
@@ -93,6 +105,13 @@ async function callGemini(apiKey: string, prompt: string): Promise<string> {
 }
 
 export async function POST(request: NextRequest) {
+  const blocked = guardApiRequest(
+    request,
+    "ai-keywords",
+    MAX_REQUESTS_PER_MINUTE
+  );
+  if (blocked) return blocked;
+
   const apiKey = (
     process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY
   )?.trim();
@@ -123,9 +142,15 @@ export async function POST(request: NextRequest) {
       (g): g is AiGameInput =>
         Boolean(g) &&
         typeof (g as AiGameInput).appid === "number" &&
+        typeof (g as AiGameInput).nameKo === "string" &&
         typeof (g as AiGameInput).nameEn === "string"
     )
-    .slice(0, 40);
+    .slice(0, 40)
+    .map((g) => ({
+      appid: g.appid,
+      nameKo: g.nameKo.slice(0, MAX_TITLE_LENGTH),
+      nameEn: g.nameEn.slice(0, MAX_TITLE_LENGTH),
+    }));
 
   if (games.length === 0) {
     return NextResponse.json({ suggestions: {} });
@@ -139,9 +164,12 @@ export async function POST(request: NextRequest) {
 2. "ko" 배열에는 한국 게이머들이 네이버에서 실제로 검색하는 대표 한글명(또는 한글 음차/약칭)을 최대 2개만 넣는다.
    - 예: "Brick by Brick: Tidy Up the Small Town!" -> ko: ["브릭바이브릭"], en: ["Brick by Brick"]
    - 예: "Crimson Desert" -> ko: ["붉은사막"], en: ["Crimson Desert"]
-   - 예: "일곱 개의 대죄: Origin" -> ko: ["일곱개의대죄오리진", "일곱개의대죄"], en: ["Seven Deadly Sins Origin"]
+   - 예: "일곱 개의 대죄: Origin" -> ko: ["일곱개의대죄오리진"], en: ["Seven Deadly Sins Origin"]
 3. "en" 배열에는 부제·에디션·DLC·특수문자를 제거한 순수 영문 메인 타이틀을 최대 1개만 넣는다.
-4. 절대 금지:
+4. 후속작·DLC·확장팩·시리즈물은 반드시 그 작품을 가리키는 이름만 넣는다. 본편이나 시리즈 이름만 단독으로 넣지 않는다.
+   - 예: "Hollow Knight: Silksong" -> ko: ["할로우나이트실크송", "실크송"], en: ["Hollow Knight Silksong"] ("할로우나이트" 금지)
+   - 예: "Call of Duty: Modern Warfare 4" -> "콜오브듀티" 금지
+5. 절대 금지:
    - 특수문자(:, -, !, ., ', ~) 포함 금지
    - "en", "kr", "게임", "스팀", "공략", "다운로드" 같은 접미사 추가 절대 금지 (예: "붉은사막en" 금지)
    - 한글 후보에 영어를 붙이거나, 영문 후보에 한글을 섞지 말 것
@@ -163,15 +191,18 @@ ${JSON.stringify(games)}`;
       en?: string[];
     }>;
 
+    const requested = new Map(games.map((g) => [g.appid, g]));
     const suggestions: Record<number, AiKeywordSuggestion> = {};
     if (Array.isArray(parsed)) {
       for (const item of parsed) {
         if (!item || typeof item.appid !== "number") continue;
+        const source = requested.get(item.appid);
+        if (!source) continue;
         const koList = Array.isArray(item.ko)
           ? Array.from(
               new Set(
                 item.ko
-                  .map((s) => sanitizeCandidate(s, "ko"))
+                  .map((s) => sanitizeCandidate(s, "ko", source.nameKo))
                   .filter(Boolean)
               )
             ).slice(0, 2)
@@ -180,7 +211,7 @@ ${JSON.stringify(games)}`;
           ? Array.from(
               new Set(
                 item.en
-                  .map((s) => sanitizeCandidate(s, "en"))
+                  .map((s) => sanitizeCandidate(s, "en", source.nameEn))
                   .filter(Boolean)
               )
             ).slice(0, 1)

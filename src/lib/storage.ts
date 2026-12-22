@@ -4,7 +4,7 @@ import type {
   TopLimit,
 } from "./types";
 
-const CACHE_KEY_PREFIX = "steam_rank_cache_v1_";
+const CACHE_KEY_PREFIX = "steam_rank_cache_v2_";
 const ALIAS_STORAGE_KEY = "steam_rank_custom_aliases_v1";
 export const DEFAULT_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
@@ -77,7 +77,7 @@ export function saveCustomAliases(aliases: CustomAliasMap): void {
   }
 }
 
-const AI_CACHE_KEY = "steam_rank_ai_keywords_v1";
+const AI_CACHE_KEY = "steam_rank_ai_keywords_v2";
 export const AI_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 export interface CachedAiKeywords {
