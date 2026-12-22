@@ -17,9 +17,9 @@ export const maxDuration = 60;
 const MAX_REBUILDS_PER_MINUTE = 6;
 
 /**
- * 저장된 공용 결과를 반환합니다. 새벽 5시(KST) 이후
+ * 저장된 공용 결과를 반환합니다. 오전 10시(KST) 이후
  * 만든 결과가 아니면 그대로 보여주면서 뒤에서 갱신합니다.
- * 매일 새벽 5시대에 실행되는 Vercel Cron도 이 경로를 호출합니다.
+ * 매일 오전 10시대에 실행되는 Vercel Cron도 이 경로를 호출합니다.
  */
 export async function GET() {
   const snapshot = await readSnapshot();

@@ -13,8 +13,12 @@ const LIMIT = 100;
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
-/** 갱신 기준 시각은 매일 새벽 5시(KST = UTC 20시)입니다. */
-const DAILY_REFRESH_OFFSET_MS = 4 * 60 * MINUTE;
+/**
+ * 갱신 기준 시각은 매일 오전 10시(KST = UTC 1시)입니다.
+ * 네이버 검색량은 하루 한 번, 보통 새벽부터 오전 10시 사이에 업데이트됩니다.
+ * https://github.com/naver/searchad-apidoc/issues/990
+ */
+const DAILY_REFRESH_UTC_MS = 60 * MINUTE;
 /** AI 보완이 빠진 결과는 금방 다시 시도합니다. */
 const FRESH_WITHOUT_AI_MS = 10 * MINUTE;
 /** 이보다 최근에 만든 결과는 새로고침을 눌러도 다시 조회하지 않습니다. */
@@ -97,11 +101,11 @@ export async function readSnapshot(
 }
 
 function refreshDay(time: number): number {
-  return Math.floor((time + DAILY_REFRESH_OFFSET_MS) / DAY);
+  return Math.floor((time - DAILY_REFRESH_UTC_MS) / DAY);
 }
 
 /**
- * 새벽 5시가 지난 뒤 아직 갱신하지 않았으면 true입니다. 보통 Vercel Cron이 먼저
+ * 오전 10시가 지난 뒤 아직 갱신하지 않았으면 true입니다. 보통 Vercel Cron이 먼저
  * 갱신하고, Cron이 실패한 날에는 첫 접속 때 갱신됩니다.
  */
 export function isStale(snapshot: DashboardSnapshot): boolean {
