@@ -85,3 +85,11 @@ export interface CachedDashboardPayload {
   rows: GameDashboardRow[];
   isDemo?: boolean;
 }
+
+/** 서버가 만들어 모든 방문자가 함께 쓰는 Top 100 결과 */
+export interface DashboardSnapshot {
+  updatedAt: number; // epoch ms
+  rows: GameDashboardRow[];
+  aiFailed: boolean; // AI 한글명 보완 없이 만든 결과
+  complete: boolean; // 검색량 조회에 실패한 행이 없는 결과
+}

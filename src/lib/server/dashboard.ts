@@ -1,0 +1,225 @@
+import { getCache } from "@vercel/functions";
+import { DEFAULT_KOREAN_ALIASES } from "@/lib/default-aliases";
+import { buildKeywordCandidates } from "@/lib/keyword-candidates";
+import { buildInitialRow, hasFailedVolume } from "@/lib/keyword-utils";
+import { createRowResolver } from "@/lib/resolve-rows";
+import type { AiKeywordCacheMap } from "@/lib/storage";
+import type { DashboardSnapshot, NaverKeywordApiItem } from "@/lib/types";
+import { getGeminiApiKey, MAX_AI_GAMES, suggestKeywords } from "./ai-keywords";
+import { fetchNaverVolumes, getNaverCredentials } from "./naver";
+import { fetchSteamTopGames } from "./steam";
+
+const LIMIT = 100;
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+/** 이 시간이 지난 결과는 일단 보여주되 뒤에서 새로 만듭니다. */
+const FRESH_MS = 6 * 60 * MINUTE;
+/** AI 보완이 빠진 결과는 금방 다시 시도합니다. */
+const FRESH_WITHOUT_AI_MS = 10 * MINUTE;
+/** 이보다 최근에 만든 결과는 새로고침을 눌러도 다시 조회하지 않습니다. */
+const MIN_REBUILD_MS = 30 * MINUTE;
+const MIN_REBUILD_WITHOUT_AI_MS = MINUTE;
+
+const SNAPSHOT_TTL_MS = 7 * DAY;
+const AI_TTL_MS = 7 * DAY;
+const LOCK_TTL_MS = MINUTE;
+const LOCK_POLL_MS = 2_000;
+const MEMORY_TTL_MS = MINUTE;
+const FAILURE_COOLDOWN_MS = MINUTE;
+
+const NAVER_CHUNK_SIZE = 20;
+const MAX_LEADING_FAILURES = 3;
+/** 함수 제한 시간(60초) 전에 끝내기 위한 네이버 조회 마감 */
+const BUILD_DEADLINE_MS = 45_000;
+
+/** 사전이 바뀌어 배포되면 예전 결과를 쓰지 않도록 키에 사전 내용을 반영합니다. */
+function dictionaryHash(): string {
+  let hash = 5381;
+  for (const ch of JSON.stringify(DEFAULT_KOREAN_ALIASES)) {
+    hash = ((hash * 33) ^ ch.charCodeAt(0)) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+// 결과 형식이나 키워드 선정 규칙을 바꾸면 버전을 올려 주세요.
+const VERSION = `v1:${dictionaryHash()}`;
+const SNAPSHOT_KEY = `steam-rank:dashboard:${VERSION}`;
+const LOCK_KEY = `steam-rank:dashboard-lock:${VERSION}`;
+const AI_KEY = "steam-rank:ai-keywords:v1";
+
+let memory: { snapshot: DashboardSnapshot; readAt: number } | null = null;
+let inflight: Promise<DashboardSnapshot> | null = null;
+let lastFailureAt = 0;
+
+// 서버 저장소가 멈추거나 한도를 넘어도 조회 자체는 계속되도록 오류를 삼킵니다.
+async function cacheGet<T>(key: string): Promise<T | null> {
+  try {
+    return ((await getCache().get(key)) as T | null | undefined) ?? null;
+  } catch (err) {
+    console.warn("[dashboard] cache read failed", err);
+    return null;
+  }
+}
+
+async function cacheSet(key: string, value: unknown, ttlMs: number) {
+  try {
+    await getCache().set(key, value, { ttl: Math.round(ttlMs / 1000) });
+  } catch (err) {
+    console.warn("[dashboard] cache write failed", err);
+  }
+}
+
+async function cacheDelete(key: string) {
+  try {
+    await getCache().delete(key);
+  } catch {
+    // 잠금은 LOCK_TTL_MS 뒤에 저절로 풀립니다.
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function readSnapshot(
+  skipMemory = false
+): Promise<DashboardSnapshot | null> {
+  if (!skipMemory && memory && Date.now() - memory.readAt < MEMORY_TTL_MS) {
+    return memory.snapshot;
+  }
+  const stored = await cacheGet<DashboardSnapshot>(SNAPSHOT_KEY);
+  const known = memory?.snapshot ?? null;
+  const latest =
+    stored && (!known || stored.updatedAt >= known.updatedAt) ? stored : known;
+  if (latest) memory = { snapshot: latest, readAt: Date.now() };
+  return latest;
+}
+
+export function isStale(snapshot: DashboardSnapshot): boolean {
+  const freshMs = snapshot.aiFailed ? FRESH_WITHOUT_AI_MS : FRESH_MS;
+  return Date.now() - snapshot.updatedAt > freshMs;
+}
+
+export function canRebuild(snapshot: DashboardSnapshot): boolean {
+  const minAge = snapshot.aiFailed ? MIN_REBUILD_WITHOUT_AI_MS : MIN_REBUILD_MS;
+  return Date.now() - snapshot.updatedAt >= minAge;
+}
+
+/** 직전에 실패했다면 뒤에서 자동으로 다시 만드는 것을 잠시 쉽니다. */
+export function isCoolingDown(): boolean {
+  return Date.now() - lastFailureAt < FAILURE_COOLDOWN_MS;
+}
+
+async function buildSnapshot(): Promise<DashboardSnapshot> {
+  const startedAt = Date.now();
+  const credentials = getNaverCredentials();
+  const games = await fetchSteamTopGames(LIMIT);
+  if (games.length === 0) throw new Error("스팀 인기 차트가 비어 있습니다.");
+  const rows = games.map((game) => buildInitialRow(game, {}));
+
+  // 사전에 없는 게임만 AI로 보완하고, 결과는 일주일 동안 재사용합니다.
+  const storedAi = (await cacheGet<AiKeywordCacheMap>(AI_KEY)) ?? {};
+  const ai: AiKeywordCacheMap = {};
+  for (const [appid, entry] of Object.entries(storedAi)) {
+    if (startedAt - entry.updatedAt < AI_TTL_MS) ai[Number(appid)] = entry;
+  }
+  const unknown = rows.filter((r) => !r.isBuiltInAlias && !ai[r.appid]);
+  const geminiKey = getGeminiApiKey();
+  let aiFailed = false;
+  if (geminiKey && unknown.length > 0) {
+    const chunks: (typeof unknown)[] = [];
+    for (let i = 0; i < unknown.length; i += MAX_AI_GAMES) {
+      chunks.push(unknown.slice(i, i + MAX_AI_GAMES));
+    }
+    await Promise.all(
+      chunks.map(async (chunk) => {
+        try {
+          const suggestions = await suggestKeywords(geminiKey, chunk);
+          for (const { appid } of chunk) {
+            ai[appid] = {
+              ko: suggestions[appid]?.ko ?? [],
+              en: suggestions[appid]?.en ?? [],
+              updatedAt: startedAt,
+            };
+          }
+        } catch (err) {
+          aiFailed = true;
+          console.warn("[dashboard] AI keywords failed", err);
+        }
+      })
+    );
+    await cacheSet(AI_KEY, ai, AI_TTL_MS);
+  }
+
+  const { byAppId, queryKeys } = buildKeywordCandidates(rows, ai);
+  const volumes: Record<string, NaverKeywordApiItem> = {};
+  const failedKeys = new Set<string>();
+  let leadingFailures = 0;
+  for (let i = 0; i < queryKeys.length; i += NAVER_CHUNK_SIZE) {
+    if (Date.now() - startedAt > BUILD_DEADLINE_MS) {
+      queryKeys.slice(i).forEach((key) => failedKeys.add(key));
+      break;
+    }
+    const chunk = queryKeys.slice(i, i + NAVER_CHUNK_SIZE);
+    try {
+      Object.assign(volumes, await fetchNaverVolumes(chunk, credentials));
+    } catch (err) {
+      chunk.forEach((key) => failedKeys.add(key));
+      leadingFailures += 1;
+      if (
+        Object.keys(volumes).length === 0 &&
+        leadingFailures >= MAX_LEADING_FAILURES
+      ) {
+        throw err;
+      }
+    }
+  }
+
+  const resolveRow = createRowResolver(byAppId, volumes, failedKeys);
+  const finalRows = rows.map((row) => resolveRow(row, true));
+  return {
+    updatedAt: Date.now(),
+    rows: finalRows,
+    aiFailed,
+    complete: !finalRows.some(hasFailedVolume),
+  };
+}
+
+async function buildWithLock(
+  newerThan: number
+): Promise<DashboardSnapshot> {
+  // 다른 서버 인스턴스가 이미 만들고 있으면 그 결과를 기다립니다.
+  while (await cacheGet<number>(LOCK_KEY)) {
+    await sleep(LOCK_POLL_MS);
+    const latest = await readSnapshot(true);
+    if (latest && latest.updatedAt > newerThan) return latest;
+  }
+
+  await cacheSet(LOCK_KEY, Date.now(), LOCK_TTL_MS);
+  try {
+    const snapshot = await buildSnapshot();
+    // 조회에 실패한 게임이 섞인 결과는 다른 방문자에게 공유하지 않습니다.
+    if (snapshot.complete) {
+      memory = { snapshot, readAt: Date.now() };
+      await cacheSet(SNAPSHOT_KEY, snapshot, SNAPSHOT_TTL_MS);
+      lastFailureAt = 0;
+    } else {
+      lastFailureAt = Date.now();
+    }
+    return snapshot;
+  } catch (err) {
+    lastFailureAt = Date.now();
+    throw err;
+  } finally {
+    await cacheDelete(LOCK_KEY);
+  }
+}
+
+/** 새 결과를 만듭니다. 동시에 여러 번 불러도 조회는 한 번만 합니다. */
+export function rebuildSnapshot(newerThan = 0): Promise<DashboardSnapshot> {
+  inflight ??= buildWithLock(newerThan).finally(() => {
+    inflight = null;
+  });
+  return inflight;
+}

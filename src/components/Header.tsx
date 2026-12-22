@@ -176,7 +176,9 @@ export function Header({
         <div className="border-t border-[#F0E8E0] bg-[#FCF9F6]">
           <div className="mx-auto flex max-w-[1380px] items-center gap-3 px-4 py-2 sm:px-6">
             <span className="text-[12px] font-medium text-[#5A8165] tabular-nums">
-              {progress.label} ({progress.current} / {progress.total})
+              {progress.label}
+              {progress.total > 0 &&
+                ` (${progress.current} / ${progress.total})`}
             </span>
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#EAE2DA]">
               <div

@@ -10,16 +10,14 @@ import {
   buildCsvContent,
   buildInitialRow,
   computeCombinedRow,
-  formatNumber,
   getRankDelta,
   hasFailedVolume,
   resolveGameKeywords,
 } from "@/lib/keyword-utils";
 import {
   buildKeywordCandidates,
-  pickKeyword,
-  type PickedKeyword,
 } from "@/lib/keyword-candidates";
+import { applyVolumeItem, createRowResolver } from "@/lib/resolve-rows";
 import {
   clearCachedDashboard,
   loadAiKeywordCache,
@@ -31,6 +29,7 @@ import {
 } from "@/lib/storage";
 import type {
   CustomAliasMap,
+  DashboardSnapshot,
   GameDashboardRow,
   KeywordVolume,
   NaverKeywordApiItem,
@@ -43,6 +42,14 @@ const FIXED_LIMIT = 100 as const;
 const NAVER_CLIENT_CHUNK_SIZE = 20;
 // 첫 요청부터 연달아 실패하면 키 오류나 장애로 보고 조회를 중단합니다.
 const MAX_LEADING_FAILURES = 3;
+// 서버가 뒤에서 갱신 중일 때 새 결과를 다시 확인하는 간격과 횟수
+const REFRESH_POLL_MS = 20_000;
+const MAX_REFRESH_POLLS = 3;
+
+type SharedResponse = Partial<DashboardSnapshot> & {
+  refreshing?: boolean;
+  reused?: boolean;
+};
 
 /** 단건 재조회로 바뀌는 필드. 전체 조회가 진행 중이어도 이 값이 우선합니다. */
 type RowEdit = Pick<
@@ -69,36 +76,6 @@ function getDeltaSortScore(row: GameDashboardRow): number {
   if (delta.type === "up") return delta.diff;
   if (delta.type === "down") return -delta.diff;
   return 0;
-}
-
-function applyVolumeItem(
-  base: KeywordVolume,
-  item?: NaverKeywordApiItem
-): KeywordVolume {
-  if (!item) {
-    return {
-      ...base,
-      pc: 0,
-      mobile: 0,
-      total: 0,
-      pcDisplay: "< 10",
-      mobileDisplay: "< 10",
-      totalDisplay: "< 10",
-      isUnderTen: true,
-      status: "done",
-    };
-  }
-  return {
-    ...base,
-    pc: item.pc,
-    mobile: item.mobile,
-    total: item.total,
-    pcDisplay: item.pcDisplay,
-    mobileDisplay: item.mobileDisplay,
-    totalDisplay: item.isUnderTen ? "< 10" : formatNumber(item.total),
-    isUnderTen: item.isUnderTen,
-    status: "done",
-  };
 }
 
 export function DashboardClient() {
@@ -141,6 +118,7 @@ export function DashboardClient() {
   const isFetchingRef = useRef(false);
   const isDemoRef = useRef(false);
   const editsDuringFetchRef = useRef<Map<number, RowEdit>>(new Map());
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const commitRows = useCallback((next: GameDashboardRow[]) => {
     rowsRef.current = next;
@@ -326,44 +304,12 @@ export function DashboardClient() {
         buildKeywordCandidates(initialRows, aiCache);
       const failedKeys = new Set<string>();
 
-      const resolveVolume = (
-        base: KeywordVolume,
-        picked: PickedKeyword | null,
-        finalize: boolean
-      ): KeywordVolume => {
-        const next = {
-          ...base,
-          keyword: picked?.entry.display ?? "",
-          queryKey: picked?.entry.key ?? "",
-        };
-        if (picked?.failed) return { ...next, status: "error" };
-        if (picked?.item || finalize) return applyVolumeItem(next, picked?.item);
-        return next;
-      };
-
-      const resolveRow = (
-        row: GameDashboardRow,
-        finalize: boolean
-      ): GameDashboardRow => {
-        const cands = candidatesByAppId.get(row.appid);
-        const ko = pickKeyword(cands?.ko ?? [], volumeMap, failedKeys);
-        const en = pickKeyword(cands?.en ?? [], volumeMap, failedKeys);
-        const queryKeyKo = ko?.entry.key ?? "";
-        const queryKeyEn = en?.entry.key ?? "";
-
-        return computeCombinedRow({
-          ...row,
-          keywordKo: ko?.entry.display ?? "",
-          keywordEn: en?.entry.display ?? "",
-          queryKeyKo,
-          queryKeyEn,
-          isSameKeyword: Boolean(queryKeyKo && queryKeyKo === queryKeyEn),
-          volumeKo: resolveVolume(row.volumeKo, ko, finalize),
-          volumeEn: resolveVolume(row.volumeEn, en, finalize),
-        });
-      };
-
       const volumeMap: Record<string, NaverKeywordApiItem> = {};
+      const resolveRow = createRowResolver(
+        candidatesByAppId,
+        volumeMap,
+        failedKeys
+      );
       let missingApiKeys = false;
       let failedChunks = 0;
       let succeededChunks = 0;
@@ -484,7 +430,200 @@ export function DashboardClient() {
     }
   }, [commitIsDemo, commitRows, commitUpdatedAt, persistRows, showToast]);
 
-  // Initial mount: hydrate aliases and check 6-hour Top 100 cache
+  /**
+   * 서버의 공용 결과를 불러오고, 이 브라우저에서 수정한 키워드만 따로 조회해 덧씌웁니다.
+   * 서버에서 받지 못하면 브라우저가 직접 조회하는 방식으로 돌아갑니다.
+   * - initial: 첫 접속 / refresh: 새로고침 버튼 / background: 화면을 막지 않는 조용한 확인
+   */
+  const loadShared = useCallback(
+    async (mode: "initial" | "refresh" | "background", polls = 0) => {
+      // 조용한 확인은 진행 중인 조회나 데모 화면을 방해하지 않습니다.
+      if (mode === "background" && (isFetchingRef.current || isDemoRef.current)) {
+        return;
+      }
+      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+      const requestId = ++activeRequestIdRef.current;
+      const isCurrent = () => activeRequestIdRef.current === requestId;
+      const build = () =>
+        fetch("/api/dashboard", { method: "POST", cache: "no-store" });
+
+      isFetchingRef.current = true;
+      editsDuringFetchRef.current = new Map();
+      if (mode !== "background") {
+        setIsLoading(true);
+        commitIsDemo(false);
+        setErrorBanner(null);
+        setSelectedAppIds(new Set());
+        setProgress({
+          current: 0,
+          total: 0,
+          label:
+            mode === "refresh"
+              ? "최신 검색량을 확인하는 중... (최대 30초)"
+              : "Top 100 불러오는 중...",
+        });
+      }
+
+      let data: SharedResponse | null = null;
+      let rateLimited = false;
+      try {
+        let res =
+          mode === "refresh"
+            ? await build()
+            : await fetch("/api/dashboard", { cache: "no-store" });
+        if (res.status === 404 && isCurrent()) {
+          if (mode !== "background") {
+            setProgress({
+              current: 0,
+              total: 0,
+              label: "오늘의 첫 조회라 새로 만드는 중... (약 20초)",
+            });
+          }
+          res = await build();
+        }
+        rateLimited = res.status === 429;
+        if (res.ok) data = (await res.json()) as SharedResponse;
+      } catch {
+        // 아래에서 직접 조회로 전환합니다.
+      }
+      if (!isCurrent()) return;
+
+      if (!data?.rows?.length || !data.updatedAt) {
+        isFetchingRef.current = false;
+        if (mode === "background") return;
+        if (rateLimited && rowsRef.current.length > 0) {
+          setIsLoading(false);
+          setProgress(null);
+          showToast("새로고침을 너무 자주 눌렀어요. 1분 뒤에 다시 시도해 주세요.");
+          return;
+        }
+        await fetchLiveDashboard(customAliasesRef.current);
+        return;
+      }
+
+      const aliases = customAliasesRef.current;
+      const previous = new Map(rowsRef.current.map((r) => [r.appid, r]));
+      const pendingKeys = new Set<string>();
+      // 직접 조회한 결과가 서버 것보다 새로우면 그대로 둡니다.
+      const keepLocal =
+        mode === "background" && data.updatedAt < (updatedAtRef.current ?? 0);
+      const nextRows = (keepLocal ? rowsRef.current : data.rows).map((row) => {
+        if (!aliases[row.appid]) return row;
+        const resolved = resolveGameKeywords(row, aliases);
+        const prev = previous.get(row.appid);
+        // 이미 조회해 둔 수정 키워드는 새로고침이 아니면 다시 조회하지 않습니다.
+        if (
+          mode !== "refresh" &&
+          prev &&
+          prev.queryKeyKo === resolved.queryKeyKo &&
+          prev.queryKeyEn === resolved.queryKeyEn &&
+          prev.volumeKo.status === "done" &&
+          prev.volumeEn.status === "done"
+        ) {
+          return computeCombinedRow({
+            ...row,
+            ...resolved,
+            volumeKo: prev.volumeKo,
+            volumeEn: prev.volumeEn,
+          });
+        }
+        const base = buildInitialRow(row, aliases);
+        for (const key of [base.queryKeyKo, base.queryKeyEn]) {
+          if (key) pendingKeys.add(key);
+        }
+        return {
+          ...base,
+          volumeKo: { ...base.volumeKo, status: "loading" as const },
+          volumeEn: { ...base.volumeEn, status: "loading" as const },
+        };
+      });
+
+      const applyEdits = (list: GameDashboardRow[]) =>
+        list.map((row) => {
+          const edit = editsDuringFetchRef.current.get(row.appid);
+          return edit ? computeCombinedRow({ ...row, ...edit }) : row;
+        });
+      commitRows(applyEdits(nextRows));
+      if (!keepLocal) commitUpdatedAt(data.updatedAt);
+      setIsFromCache(false);
+
+      if (pendingKeys.size > 0) {
+        const keys = Array.from(pendingKeys);
+        const volumes: Record<string, NaverKeywordApiItem> = {};
+        for (let i = 0; i < keys.length; i += NAVER_CLIENT_CHUNK_SIZE) {
+          try {
+            const res = await fetch("/api/naver-keywords", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                keywords: keys.slice(i, i + NAVER_CLIENT_CHUNK_SIZE),
+              }),
+            });
+            const json = (await res.json()) as {
+              results?: Record<string, NaverKeywordApiItem>;
+            };
+            if (res.ok) Object.assign(volumes, json.results);
+          } catch {
+            // 결과가 없는 키워드는 아래에서 '재조회 필요'로 표시합니다.
+          }
+          if (!isCurrent()) return;
+        }
+        const finish = (volume: KeywordVolume): KeywordVolume => {
+          if (volume.status !== "loading") return volume;
+          const item = volumes[volume.queryKey];
+          if (item || !volume.queryKey) return applyVolumeItem(volume, item);
+          return { ...volume, status: "error" };
+        };
+        commitRows(
+          applyEdits(
+            nextRows.map((row) =>
+              computeCombinedRow({
+                ...row,
+                volumeKo: finish(row.volumeKo),
+                volumeEn: finish(row.volumeEn),
+              })
+            )
+          )
+        );
+      }
+
+      isFetchingRef.current = false;
+      persistRows();
+      if (mode !== "background") {
+        setIsLoading(false);
+        setProgress(null);
+      }
+
+      if (data.complete === false) {
+        showToast("일부 게임은 조회에 실패해 '재조회 필요'로 표시했어요.");
+      } else if (mode === "refresh") {
+        const minutes = Math.floor((Date.now() - data.updatedAt) / 60_000);
+        showToast(
+          data.reused && minutes > 0
+            ? `${minutes}분 전에 갱신된 최신 결과예요.`
+            : "최신 검색량으로 갱신했어요."
+        );
+      }
+      if (data.refreshing && polls < MAX_REFRESH_POLLS) {
+        pollTimerRef.current = setTimeout(
+          () => void loadSharedRef.current("background", polls + 1),
+          REFRESH_POLL_MS
+        );
+      }
+    },
+    [
+      commitIsDemo,
+      commitRows,
+      commitUpdatedAt,
+      fetchLiveDashboard,
+      persistRows,
+      showToast,
+    ]
+  );
+  const loadSharedRef = useRef(loadShared);
+  loadSharedRef.current = loadShared;
+
+  // 첫 접속: 이 브라우저에 저장된 결과를 바로 보여주고, 서버의 최신 결과를 확인합니다.
   useEffect(() => {
     const storedAliases = loadCustomAliases();
     customAliasesRef.current = storedAliases;
@@ -497,16 +636,25 @@ export function DashboardClient() {
       setIsFromCache(true);
       commitIsDemo(Boolean(cached.isDemo));
       setIsLoading(false);
+      void loadShared("background");
     } else {
-      void fetchLiveDashboard(storedAliases);
+      void loadShared("initial");
     }
-  }, [commitIsDemo, commitRows, commitUpdatedAt, fetchLiveDashboard]);
+    return () => {
+      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+    };
+  }, [commitIsDemo, commitRows, commitUpdatedAt, loadShared]);
 
   const handleRefresh = () => {
-    void fetchLiveDashboard(customAliasesRef.current);
+    void loadShared("refresh");
   };
 
   const handleLoadDemo = () => {
+    // 진행 중인 조회가 데모 화면을 덮어쓰지 않도록 취소합니다.
+    activeRequestIdRef.current += 1;
+    isFetchingRef.current = false;
+    setIsLoading(false);
+    setProgress(null);
     const demoRows = buildDemoRows(customAliases);
     commitRows(demoRows);
     commitUpdatedAt(Date.now());
