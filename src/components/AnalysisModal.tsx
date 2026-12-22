@@ -17,6 +17,7 @@ interface AnalysisModalProps {
 /** 러진플 키워드 분석을 사이트 안 팝업으로 보여줍니다. 바깥 클릭이나 Esc로 닫습니다. */
 export function AnalysisModal({ keyword, onClose }: AnalysisModalProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const frameRef = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -26,9 +27,23 @@ export function AnalysisModal({ keyword, onClose }: AnalysisModalProps) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
+    // 팝업 안쪽(러진플)을 누른 뒤의 Esc는 러진플이 메시지로 알려 줍니다.
+    const onMessage = (e: MessageEvent) => {
+      const frame = frameRef.current?.contentWindow;
+      if (
+        frame &&
+        e.origin === ANALYSIS_ORIGIN &&
+        e.source === frame &&
+        e.data?.type === "rujinple:escape"
+      ) {
+        onClose();
+      }
+    };
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("message", onMessage);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("message", onMessage);
       document.body.style.overflow = previousOverflow;
       opener?.focus({ preventScroll: true });
     };
@@ -73,6 +88,7 @@ export function AnalysisModal({ keyword, onClose }: AnalysisModalProps) {
           </div>
         </div>
         <iframe
+          ref={frameRef}
           key={url}
           src={url}
           title={`${keyword} 러진플 분석`}
