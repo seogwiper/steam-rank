@@ -241,10 +241,12 @@ export function DashboardClient() {
 
       commitRows(applyEdits(initialRows));
 
-      // 1단계: 전체 100개 게임에 대해 AI 키워드 추출 (localStorage 캐시된 appid는 재호출 생략)
+      // 1단계: 사용자 수정값·내장 사전에 없는 게임만 AI로 키워드 추출 (캐시된 appid는 생략)
       const aiCache = loadAiKeywordCache();
       const uncachedForAi = initialRows
-        .filter((r) => !r.isCustomAlias && !aiCache[r.appid])
+        .filter(
+          (r) => !r.isCustomAlias && !r.isBuiltInAlias && !aiCache[r.appid]
+        )
         .map((r) => ({
           appid: r.appid,
           nameKo: r.nameKo,

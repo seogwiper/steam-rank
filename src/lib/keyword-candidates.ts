@@ -101,7 +101,8 @@ export function buildKeywordCandidates(
     push("en", row.keywordEn, false);
 
     if (!row.isCustomAlias) {
-      const ai = aiCache[row.appid];
+      // 내장 사전은 확인된 이름이므로 AI 후보로 바꾸지 않습니다.
+      const ai = row.isBuiltInAlias ? undefined : aiCache[row.appid];
       for (const k of ai?.ko ?? []) if (hasHangul(k)) pushExtra("ko", k, false);
       for (const e of ai?.en ?? []) if (!hasHangul(e)) pushExtra("en", e, false);
 

@@ -20,9 +20,12 @@ export interface AiKeywordSuggestion {
   en: string[];
 }
 
+// 모델이 종료되면 코드 수정 없이 GEMINI_MODEL 환경 변수로 교체할 수 있습니다.
+const GEMINI_MODEL =
+  process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
 const GEMINI_ENDPOINTS = [
-  "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-  "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent",
+  `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+  `https://aiplatform.googleapis.com/v1/publishers/google/models/${GEMINI_MODEL}:generateContent`,
 ];
 
 const GENERIC_SUFFIX = /\s*(?:게임|스팀|steam|game|download|다운로드)$/i;
@@ -64,7 +67,6 @@ async function callGemini(apiKey: string, prompt: string): Promise<string> {
   const body = JSON.stringify({
     contents: [{ role: "user", parts: [{ text: prompt }] }],
     generationConfig: {
-      temperature: 0.1,
       responseMimeType: "application/json",
     },
   });
@@ -85,11 +87,16 @@ async function callGemini(apiKey: string, prompt: string): Promise<string> {
     if (res.ok) {
       const data = (await res.json()) as {
         candidates?: Array<{
-          content?: { parts?: Array<{ text?: string }> };
+          content?: { parts?: Array<{ text?: string; thought?: boolean }> };
         }>;
       };
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+      const text = (data.candidates?.[0]?.content?.parts ?? [])
+        .filter((part) => !part.thought)
+        .map((part) => part.text ?? "")
+        .join("");
       if (text) return text;
+      lastError = "Gemini API가 빈 응답을 반환했습니다.";
+      break;
     }
 
     const errText = await res.text().catch(() => "");
