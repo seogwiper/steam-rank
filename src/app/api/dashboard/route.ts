@@ -38,7 +38,7 @@ export async function GET() {
 
 /** 결과가 없거나 새로고침을 눌렀을 때 새로 만듭니다. */
 export async function POST(request: NextRequest) {
-  const blocked = guardApiRequest(
+  const blocked = await guardApiRequest(
     request,
     "dashboard",
     MAX_REBUILDS_PER_MINUTE

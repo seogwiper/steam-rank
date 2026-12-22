@@ -12,7 +12,7 @@ export const preferredRegion = "icn1";
 const MAX_REQUESTS_PER_MINUTE = 12;
 
 export async function POST(request: NextRequest) {
-  const blocked = guardApiRequest(
+  const blocked = await guardApiRequest(
     request,
     "ai-keywords",
     MAX_REQUESTS_PER_MINUTE

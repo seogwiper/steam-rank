@@ -17,6 +17,7 @@ import {
 import {
   buildKeywordCandidates,
 } from "@/lib/keyword-candidates";
+import { protectedPost } from "@/lib/protected-fetch";
 import { applyVolumeItem, createRowResolver } from "@/lib/resolve-rows";
 import {
   clearCachedDashboard,
@@ -44,6 +45,7 @@ const NAVER_CLIENT_CHUNK_SIZE = 20;
 const MAX_LEADING_FAILURES = 3;
 // 서버가 뒤에서 갱신 중일 때 새 결과를 다시 확인하는 간격과 횟수
 const REFRESH_POLL_MS = 20_000;
+const BUILD_TIMEOUT_MS = 65_000;
 const MAX_REFRESH_POLLS = 3;
 
 type SharedResponse = Partial<DashboardSnapshot> & {
@@ -250,10 +252,8 @@ export function DashboardClient() {
           aiChunks.map(async (chunk) => {
             if (activeRequestIdRef.current !== requestId) return;
             try {
-              const aiRes = await fetch("/api/ai-keywords", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ games: chunk }),
+              const aiRes = await protectedPost("/api/ai-keywords", {
+                games: chunk,
               });
               const aiJson = (await aiRes.json()) as {
                 suggestions?: Record<number, { ko: string[]; en: string[] }>;
@@ -326,10 +326,8 @@ export function DashboardClient() {
 
         const chunk = uniqueQueryKeys.slice(i, i + NAVER_CLIENT_CHUNK_SIZE);
         try {
-          const naverRes = await fetch("/api/naver-keywords", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ keywords: chunk }),
+          const naverRes = await protectedPost("/api/naver-keywords", {
+            keywords: chunk,
           });
 
           const naverJson = (await naverRes.json()) as {
@@ -445,7 +443,7 @@ export function DashboardClient() {
       const requestId = ++activeRequestIdRef.current;
       const isCurrent = () => activeRequestIdRef.current === requestId;
       const build = () =>
-        fetch("/api/dashboard", { method: "POST", cache: "no-store" });
+        protectedPost("/api/dashboard", undefined, BUILD_TIMEOUT_MS);
 
       isFetchingRef.current = true;
       editsDuringFetchRef.current = new Map();
@@ -465,7 +463,7 @@ export function DashboardClient() {
       }
 
       let data: SharedResponse | null = null;
-      let rateLimited = false;
+      let keepReason = "";
       try {
         let res =
           mode === "refresh"
@@ -481,20 +479,26 @@ export function DashboardClient() {
           }
           res = await build();
         }
-        rateLimited = res.status === 429;
+        if (res.status === 429) {
+          keepReason =
+            "새로고침을 너무 자주 눌렀어요. 1분 뒤에 다시 시도해 주세요.";
+        } else if (res.status === 403) {
+          keepReason = "보안 확인에 실패해 기존 결과를 그대로 보여드려요.";
+        }
         if (res.ok) data = (await res.json()) as SharedResponse;
       } catch {
-        // 아래에서 직접 조회로 전환합니다.
+        keepReason = "연결에 실패해 기존 결과를 그대로 보여드려요.";
       }
       if (!isCurrent()) return;
 
       if (!data?.rows?.length || !data.updatedAt) {
         isFetchingRef.current = false;
         if (mode === "background") return;
-        if (rateLimited && rowsRef.current.length > 0) {
+        // 직접 조회해도 같은 이유로 막히므로, 볼 수 있는 결과가 있으면 그대로 둡니다.
+        if (keepReason && rowsRef.current.length > 0) {
           setIsLoading(false);
           setProgress(null);
-          showToast("새로고침을 너무 자주 눌렀어요. 1분 뒤에 다시 시도해 주세요.");
+          showToast(keepReason);
           return;
         }
         await fetchLiveDashboard(customAliasesRef.current);
@@ -552,12 +556,8 @@ export function DashboardClient() {
         const volumes: Record<string, NaverKeywordApiItem> = {};
         for (let i = 0; i < keys.length; i += NAVER_CLIENT_CHUNK_SIZE) {
           try {
-            const res = await fetch("/api/naver-keywords", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                keywords: keys.slice(i, i + NAVER_CLIENT_CHUNK_SIZE),
-              }),
+            const res = await protectedPost("/api/naver-keywords", {
+              keywords: keys.slice(i, i + NAVER_CLIENT_CHUNK_SIZE),
             });
             const json = (await res.json()) as {
               results?: Record<string, NaverKeywordApiItem>;
@@ -747,10 +747,8 @@ export function DashboardClient() {
         ? [resolved.queryKeyKo]
         : [resolved.queryKeyKo, resolved.queryKeyEn];
 
-      const res = await fetch("/api/naver-keywords", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ keywords: keysToFetch }),
+      const res = await protectedPost("/api/naver-keywords", {
+        keywords: keysToFetch,
       });
       const json = (await res.json()) as {
         results?: Record<string, NaverKeywordApiItem>;

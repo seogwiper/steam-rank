@@ -15,7 +15,7 @@ const MAX_KEYWORDS_PER_REQUEST = 20;
 const MAX_REQUESTS_PER_MINUTE = 60;
 
 export async function POST(request: NextRequest) {
-  const blocked = guardApiRequest(
+  const blocked = await guardApiRequest(
     request,
     "naver-keywords",
     MAX_REQUESTS_PER_MINUTE
