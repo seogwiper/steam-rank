@@ -4,7 +4,7 @@ import type {
   TopLimit,
 } from "./types";
 
-const CACHE_KEY_PREFIX = "steam_rank_cache_v3_";
+const CACHE_KEY_PREFIX = "steam_rank_cache_v4_";
 const ALIAS_STORAGE_KEY = "steam_rank_custom_aliases_v1";
 export const DEFAULT_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 

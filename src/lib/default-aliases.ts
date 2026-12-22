@@ -125,5 +125,7 @@ export const DEFAULT_KOREAN_ALIASES: BuiltInAlias[] = [
   { appid: 5228920, matchEn: "Brick by Brick: Tidy Up the Small Town!", ko: "브릭바이브릭" },
   { appid: 5427110, matchEn: "Lost Bitcoin", ko: "로스트비트코인" },
   { appid: 648800, matchEn: "Raft", ko: "래프트" },
+  { appid: 1888160, matchEn: "ARMORED CORE VI FIRES OF RUBICON", ko: "아머드코어6" },
+  { appid: 2288340, matchEn: "ACE COMBAT 8: WINGS OF THEVE", ko: "에이스컴뱃8" },
   { appid: 4656000, matchEn: "BOMBANANA!", ko: "봄바나나" },
 ];
