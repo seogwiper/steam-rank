@@ -141,7 +141,7 @@ export function RankingTable({
     <div className="relative">
       <div className="overflow-hidden rounded-2xl border border-[#EAE2DA] bg-white shadow-card">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1160px] table-fixed border-collapse text-left">
+          <table className="w-full min-w-[1220px] md:min-w-[1200px] table-fixed border-collapse text-left">
             <colgroup>
               <col className="w-[40px]" />
               <col className="w-[68px]" />
@@ -324,7 +324,7 @@ export function RankingTable({
 
                       {/* Game Info (Steam thumbnail + Ko/En + hover inline edit) */}
                       <td className="px-3 py-3">
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2 md:gap-3">
                           <a
                             href={row.storeUrl}
                             target="_blank"
@@ -338,7 +338,7 @@ export function RankingTable({
                               width={82}
                               height={31}
                               loading="lazy"
-                              className="h-[34px] w-[88px] object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                              className="h-[25px] w-[64px] object-cover min-[1400px]:h-[34px] min-[1400px]:w-[88px] transition-transform duration-200 group-hover:scale-[1.03]"
                             />
                           </a>
 
@@ -346,7 +346,7 @@ export function RankingTable({
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span
                                 title={row.nameKo}
-                                className="truncate text-[13.5px] font-semibold text-[#2C2825]"
+                                className="min-w-0 text-[13px] font-semibold leading-snug text-[#2C2825] [overflow-wrap:anywhere] md:text-[13.5px]"
                               >
                                 {row.nameKo}
                               </span>
@@ -370,14 +370,14 @@ export function RankingTable({
                                   value={draftKo}
                                   onChange={(e) => setDraftKo(e.target.value)}
                                   placeholder="한글 조회 키워드"
-                                  className="w-[128px] rounded-lg border border-[#D8E2DA] bg-white px-2 py-1 text-[12px] text-[#2C2825] focus:border-[#5A8165] focus:outline-none"
+                                  className="w-full max-w-[128px] rounded-lg border border-[#D8E2DA] bg-white px-2 py-1 text-[12px] text-[#2C2825] focus:border-[#5A8165] focus:outline-none"
                                 />
                                 <input
                                   type="text"
                                   value={draftEn}
                                   onChange={(e) => setDraftEn(e.target.value)}
                                   placeholder="영문 조회 키워드"
-                                  className="w-[128px] rounded-lg border border-[#D8E2DA] bg-white px-2 py-1 text-[12px] text-[#2C2825] focus:border-[#5A8165] focus:outline-none"
+                                  className="w-full max-w-[128px] rounded-lg border border-[#D8E2DA] bg-white px-2 py-1 text-[12px] text-[#2C2825] focus:border-[#5A8165] focus:outline-none"
                                 />
                                 <button
                                   type="button"
