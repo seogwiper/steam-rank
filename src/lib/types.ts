@@ -45,8 +45,8 @@ export interface KeywordVolume {
 }
 
 export interface CustomAliasEntry {
-  keywordKo: string;
-  keywordEn?: string;
+  keywordKo: string; // "" = 사용자가 일부러 비움 (조회하지 않음)
+  keywordEn?: string; // "" = 일부러 비움, undefined = 게임 제목에서 자동 추출
   updatedAt: number;
 }
 

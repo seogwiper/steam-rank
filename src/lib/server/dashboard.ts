@@ -35,8 +35,10 @@ const FAILURE_COOLDOWN_MS = MINUTE;
 
 const NAVER_CHUNK_SIZE = 20;
 const MAX_LEADING_FAILURES = 3;
-/** 함수 제한 시간(60초) 전에 끝내기 위한 네이버 조회 마감 */
+/** 함수 제한 시간(60초) 전에 끝내기 위한 마감. 다른 갱신을 기다린 시간도 포함합니다. */
 const BUILD_DEADLINE_MS = 45_000;
+/** 다른 갱신을 기다린 뒤 이만큼도 남지 않았으면 새로 만들지 않습니다. */
+const MIN_BUILD_TIME_MS = 25_000;
 
 /** 사전이 바뀌어 배포되면 예전 결과를 쓰지 않도록 키에 사전 내용을 반영합니다. */
 function dictionaryHash(): string {
@@ -130,7 +132,7 @@ export function isCoolingDown(): boolean {
 /**
  * 순위는 항상 지금 것을 받아오고, 검색량은 오늘 조회한 적 없는 게임만 새로 조회합니다.
  */
-async function buildSnapshot(): Promise<DashboardSnapshot> {
+async function buildSnapshot(deadlineAt: number): Promise<DashboardSnapshot> {
   const startedAt = Date.now();
   const previous = await readSnapshot(true);
   const reusable = previous && hasTodaysVolumes(previous) ? previous : null;
@@ -203,7 +205,7 @@ async function buildSnapshot(): Promise<DashboardSnapshot> {
   const failedKeys = new Set<string>();
   let leadingFailures = 0;
   for (let i = 0; i < queryKeys.length; i += NAVER_CHUNK_SIZE) {
-    if (Date.now() - startedAt > BUILD_DEADLINE_MS) {
+    if (Date.now() > deadlineAt) {
       queryKeys.slice(i).forEach((key) => failedKeys.add(key));
       break;
     }
@@ -239,16 +241,23 @@ async function buildSnapshot(): Promise<DashboardSnapshot> {
 async function buildWithLock(
   newerThan: number
 ): Promise<DashboardSnapshot> {
+  const deadlineAt = Date.now() + BUILD_DEADLINE_MS;
   // 다른 서버 인스턴스가 이미 만들고 있으면 그 결과를 기다립니다.
   while (await cacheGet<number>(LOCK_KEY)) {
+    if (Date.now() > deadlineAt) {
+      throw new Error("다른 갱신이 끝나지 않았습니다. 잠시 뒤 다시 시도해 주세요.");
+    }
     await sleep(LOCK_POLL_MS);
     const latest = await readSnapshot(true);
     if (latest && latest.updatedAt > newerThan) return latest;
   }
+  if (deadlineAt - Date.now() < MIN_BUILD_TIME_MS) {
+    throw new Error("앞선 갱신이 실패했습니다. 잠시 뒤 다시 시도해 주세요.");
+  }
 
   await cacheSet(LOCK_KEY, Date.now(), LOCK_TTL_MS);
   try {
-    const snapshot = await buildSnapshot();
+    const snapshot = await buildSnapshot(deadlineAt);
     // 조회에 실패한 게임이 섞인 결과는 다른 방문자에게 공유하지 않습니다.
     if (snapshot.complete) {
       memory = { snapshot, readAt: Date.now() };

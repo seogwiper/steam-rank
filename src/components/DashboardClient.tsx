@@ -80,6 +80,18 @@ function getDeltaSortScore(row: GameDashboardRow): number {
   return 0;
 }
 
+/** 화면에 숫자가 없는 칸("-", "동일", "재조회 필요")은 null을 돌려줍니다. */
+function getVolumeSortValue(
+  row: GameDashboardRow,
+  lang: "ko" | "en"
+): number | null {
+  const queryKey = lang === "ko" ? row.queryKeyKo : row.queryKeyEn;
+  const volume = lang === "ko" ? row.volumeKo : row.volumeEn;
+  if (!queryKey || volume.status === "error") return null;
+  if (lang === "en" && row.isSameKeyword) return null;
+  return volume.total;
+}
+
 export function DashboardClient() {
   const [rows, setRows] = useState<GameDashboardRow[]>([]);
   const [customAliases, setCustomAliases] = useState<CustomAliasMap>({});
@@ -679,16 +691,20 @@ export function DashboardClient() {
   const handleSaveInlineKeyword = async (
     appid: number,
     keywordKo: string,
-    keywordEn: string
+    keywordEn: string | undefined
   ) => {
     const targetRow = rowsRef.current.find((r) => r.appid === appid);
     if (!targetRow) return;
+    if (!keywordKo && !(keywordEn ?? targetRow.keywordEn)) {
+      showToast("한글과 영문 중 하나는 입력해 주세요.");
+      return;
+    }
 
     const nextAliases: CustomAliasMap = {
       ...customAliasesRef.current,
       [appid]: {
-        keywordKo: keywordKo || targetRow.keywordKo,
-        keywordEn: keywordEn || targetRow.keywordEn,
+        keywordKo,
+        keywordEn: keywordEn ?? targetRow.keywordEn,
         updatedAt: Date.now(),
       },
     };
@@ -743,9 +759,9 @@ export function DashboardClient() {
 
     setRefreshingAppIds((prev) => new Set(prev).add(appid));
     try {
-      const keysToFetch = resolved.isSameKeyword
-        ? [resolved.queryKeyKo]
-        : [resolved.queryKeyKo, resolved.queryKeyEn];
+      const keysToFetch = Array.from(
+        new Set([resolved.queryKeyKo, resolved.queryKeyEn].filter(Boolean))
+      );
 
       const res = await protectedPost("/api/naver-keywords", {
         keywords: keysToFetch,
@@ -802,7 +818,7 @@ export function DashboardClient() {
 
     const exists = rowsRef.current.some((r) => r.appid === appid);
     if (exists) {
-      void handleSaveInlineKeyword(appid, keywordKo, keywordEn ?? "");
+      void handleSaveInlineKeyword(appid, keywordKo, keywordEn);
     } else {
       showToast(`AppID ${appid} 커스텀 한글명을 저장했어요.`);
     }
@@ -838,13 +854,18 @@ export function DashboardClient() {
           cmp = a.consecutiveWeeks - b.consecutiveWeeks;
           break;
         case "koVolume":
-          cmp = a.volumeKo.total - b.volumeKo.total;
+        case "enVolume": {
+          const lang = sortKey === "koVolume" ? "ko" : "en";
+          const va = getVolumeSortValue(a, lang);
+          const vb = getVolumeSortValue(b, lang);
+          // 숫자가 없는 행은 정렬 방향과 관계없이 항상 아래에 둡니다.
+          if (va === null || vb === null) {
+            if (va !== vb) return va === null ? 1 : -1;
+          } else {
+            cmp = va - vb;
+          }
           break;
-        case "enVolume":
-          cmp =
-            (a.isSameKeyword ? -1 : a.volumeEn.total) -
-            (b.isSameKeyword ? -1 : b.volumeEn.total);
-          break;
+        }
         case "pcVolume":
           cmp = a.combinedPc - b.combinedPc;
           break;

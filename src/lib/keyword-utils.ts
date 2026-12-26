@@ -255,7 +255,7 @@ export function resolveGameKeywords(
   let isCustomAlias = false;
   let isBuiltInAlias = false;
 
-  if (custom?.keywordKo?.trim()) {
+  if (custom) {
     keywordKo = custom.keywordKo.trim();
     isCustomAlias = true;
   } else if (builtIn) {
@@ -268,7 +268,7 @@ export function resolveGameKeywords(
   const cleanSteamEn = extractEnglishOnly(game.nameEn) || normalizedSteamEn;
   const fallbackEnFromKo = extractEnglishOnly(game.nameKo);
 
-  const keywordEn = custom?.keywordEn?.trim()
+  const keywordEn = custom?.keywordEn !== undefined
     ? custom.keywordEn.trim()
     : !hasHangul(cleanSteamEn) && cleanSteamEn
     ? cleanSteamEn

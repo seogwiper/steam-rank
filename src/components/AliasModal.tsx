@@ -160,7 +160,7 @@ export function AliasModal({
                         </span>
                       </p>
                       <p className="mt-0.5 text-[12px] text-[#4A7856]">
-                        한글: <strong>{item.keywordKo}</strong>
+                        한글: <strong>{item.keywordKo || "(비움)"}</strong>
                         {item.keywordEn && (
                           <span className="ml-2 text-[#7E746A]">
                             영문: {item.keywordEn}
