@@ -109,8 +109,8 @@ function refreshDay(time: number): number {
 }
 
 /**
- * 오전 10시가 지난 뒤 아직 갱신하지 않았으면 true입니다. 보통 Vercel Cron이 먼저
- * 갱신하고, Cron이 실패한 날에는 첫 접속 때 갱신됩니다.
+ * 오전 10시가 지난 뒤 아직 갱신하지 않았으면 true입니다. Vercel 예약 실행과
+ * 첫 접속 중 먼저 온 쪽이 갱신합니다.
  */
 export function isStale(snapshot: DashboardSnapshot): boolean {
   const now = Date.now();

@@ -1,5 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["icn1"],
-  "crons": [{ "path": "/api/dashboard", "schedule": "0 1 * * *" }]
+  "schedules": {
+    "daily-refresh": {
+      "schedule": "0 10 * * *",
+      "timezone": "Asia/Seoul",
+      "path": "/api/dashboard",
+      "requestMethod": "GET"
+    }
+  }
 }
