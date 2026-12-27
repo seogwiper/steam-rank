@@ -10,7 +10,6 @@ import {
 import { MissingNaverKeysError } from "@/lib/server/naver";
 
 export const dynamic = "force-dynamic";
-export const preferredRegion = "icn1";
 export const maxDuration = 60;
 
 const MAX_REBUILDS_PER_MINUTE = 6;

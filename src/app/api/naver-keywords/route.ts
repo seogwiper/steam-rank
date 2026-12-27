@@ -9,7 +9,6 @@ import {
 } from "@/lib/server/naver";
 
 export const dynamic = "force-dynamic";
-export const preferredRegion = "icn1";
 
 const MAX_KEYWORDS_PER_REQUEST = 20;
 const MAX_REQUESTS_PER_MINUTE = 60;

@@ -53,6 +53,8 @@ const REFRESH_POLL_MS = 20_000;
 const BUILD_TIMEOUT_MS = 65_000;
 const MAX_REFRESH_POLLS = 3;
 
+type LoadMode = "initial" | "refresh" | "background";
+
 type SharedResponse = Partial<DashboardSnapshot> & {
   refreshing?: boolean;
 };
@@ -152,6 +154,10 @@ export function DashboardClient() {
   const isDemoRef = useRef(false);
   const editsDuringFetchRef = useRef<Map<number, RowEdit>>(new Map());
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 예약해 둔 확인이 최신 loadShared를 부르도록 담아 둡니다. */
+  const loadSharedRef = useRef<
+    ((mode: LoadMode, polls: number) => Promise<void>) | null
+  >(null);
 
   const commitRows = useCallback((next: GameDashboardRow[]) => {
     rowsRef.current = next;
@@ -467,7 +473,7 @@ export function DashboardClient() {
    * - initial: 첫 접속 / refresh: 새로고침 버튼 / background: 화면을 막지 않는 조용한 확인
    */
   const loadShared = useCallback(
-    async (mode: "initial" | "refresh" | "background", polls = 0) => {
+    async (mode: LoadMode, polls = 0) => {
       // 조용한 확인은 진행 중인 조회나 데모 화면을 방해하지 않습니다.
       if (mode === "background" && (isFetchingRef.current || isDemoRef.current)) {
         return;
@@ -647,7 +653,7 @@ export function DashboardClient() {
       }
       if (data.refreshing && polls < MAX_REFRESH_POLLS) {
         pollTimerRef.current = setTimeout(
-          () => void loadSharedRef.current("background", polls + 1),
+          () => void loadSharedRef.current?.("background", polls + 1),
           REFRESH_POLL_MS
         );
       }
@@ -661,13 +667,16 @@ export function DashboardClient() {
       showToast,
     ]
   );
-  const loadSharedRef = useRef(loadShared);
-  loadSharedRef.current = loadShared;
+  useEffect(() => {
+    loadSharedRef.current = loadShared;
+  }, [loadShared]);
 
   // 첫 접속: 이 브라우저에 저장된 결과를 바로 보여주고, 서버의 최신 결과를 확인합니다.
   useEffect(() => {
     const storedAliases = loadCustomAliases();
     customAliasesRef.current = storedAliases;
+    // 서버가 그린 첫 화면에는 브라우저 저장값이 없으므로, 화면이 뜬 뒤에 채웁니다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setCustomAliases(storedAliases);
 
     const cached = loadCachedDashboard(FIXED_LIMIT);

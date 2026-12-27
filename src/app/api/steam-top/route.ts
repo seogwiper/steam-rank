@@ -3,7 +3,6 @@ import { fetchSteamTopGames } from "@/lib/server/steam";
 import type { TopLimit } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
-export const preferredRegion = "icn1";
 
 // 누구나 부를 수 있는 경로라 스팀에 요청이 몰리지 않도록 잠깐 재사용합니다.
 const REVALIDATE_SECONDS = 30;

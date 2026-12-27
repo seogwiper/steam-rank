@@ -7,7 +7,6 @@ import {
 } from "@/lib/server/ai-keywords";
 
 export const dynamic = "force-dynamic";
-export const preferredRegion = "icn1";
 
 const MAX_REQUESTS_PER_MINUTE = 12;
 
