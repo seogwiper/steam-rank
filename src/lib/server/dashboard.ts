@@ -54,7 +54,7 @@ const VERSION = `v3:${dictionaryHash()}`;
 const SNAPSHOT_KEY = `steam-rank:dashboard:${VERSION}`;
 const LOCK_KEY = `steam-rank:dashboard-lock:${VERSION}`;
 // AI에게 주는 규칙을 바꾸면 버전을 올려 주세요. (브라우저 쪽은 storage.ts의 AI_CACHE_KEY)
-const AI_KEY = "steam-rank:ai-keywords:v2";
+const AI_KEY = "steam-rank:ai-keywords:v3";
 
 let memory: { snapshot: DashboardSnapshot; readAt: number } | null = null;
 let inflight: Promise<DashboardSnapshot> | null = null;

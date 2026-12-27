@@ -161,4 +161,6 @@ export const DEFAULT_KOREAN_ALIASES: BuiltInAlias[] = [
   { appid: 2622380, matchEn: "ELDEN RING NIGHTREIGN", ko: "엘든링밤의통치자" },
   { appid: 1203620, matchEn: "Enshrouded", ko: "인슈라우디드" },
   { appid: 1477590, matchEn: "EZ2ON REBOOT : R", ko: "이지투온" },
+  { appid: 5246700, matchEn: "Defilade", ko: "디필레이드" },
+  { appid: 4348910, matchEn: "Probably Stolen - Cyberpunk Shopkeeper Sim", ko: "프로바블리스톨른" },
 ];
