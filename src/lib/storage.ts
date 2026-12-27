@@ -77,7 +77,7 @@ export function saveCustomAliases(aliases: CustomAliasMap): void {
   }
 }
 
-const AI_CACHE_KEY = "steam_rank_ai_keywords_v2";
+const AI_CACHE_KEY = "steam_rank_ai_keywords_v3";
 export const AI_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 export interface CachedAiKeywords {

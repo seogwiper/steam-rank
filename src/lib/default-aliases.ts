@@ -2,16 +2,28 @@ export interface BuiltInAlias {
   appid?: number;
   matchEn: string; // Case-insensitive normalized English title or prefix
   ko: string; // Preferred Korean search keyword
+  /** 줄임말이나 다른 표기. ko와 함께 조회해 가장 많이 검색되는 이름을 씁니다. */
+  alt?: string[];
+  /** 스팀 영문 제목과 함께 조회할 영문 이름 */
+  altEn?: string[];
+}
+
+/** 사전에 적힌 검색 이름을 모두 돌려줍니다. */
+export function getAliasNames({ ko, alt = [], altEn = [] }: BuiltInAlias) {
+  return [ko, ...alt, ...altEn];
 }
 
 /**
  * 스팀 한국 스토어에도 영문명으로 등록되거나, 국내 게이머들이 주로 부르는
  * 한글 명칭이 따로 있는 주요 인기작 내장 기본 사전.
  * 우선순위: localStorage 사용자 수정값 > 내장 기본 사전 > 스팀 자동 정제값
+ *
+ * 그 게임만 가리키는 이름을 넣어 주세요. 시리즈 전체를 뜻하거나(예: 콜오브듀티)
+ * 영화·상품 검색이 섞이는 이름(예: 스파이더맨2, 카스)은 검색량이 부풀려집니다.
  */
 export const DEFAULT_KOREAN_ALIASES: BuiltInAlias[] = [
   { appid: 578080, matchEn: "PUBG BATTLEGROUNDS", ko: "배틀그라운드" },
-  { appid: 730, matchEn: "Counter Strike 2", ko: "카운터스트라이크2" },
+  { appid: 730, matchEn: "Counter Strike 2", ko: "카운터스트라이크2", alt: ["카스2"] },
   { appid: 1245620, matchEn: "ELDEN RING", ko: "엘든링" },
   { appid: 1623730, matchEn: "Palworld", ko: "팰월드" },
   { appid: 1868140, matchEn: "DAVE THE DIVER", ko: "데이브더다이버" },
@@ -22,11 +34,11 @@ export const DEFAULT_KOREAN_ALIASES: BuiltInAlias[] = [
   { appid: 1091500, matchEn: "Cyberpunk 2077", ko: "사이버펑크2077" },
   { appid: 2358720, matchEn: "Black Myth Wukong", ko: "검은신화오공" },
   { appid: 553850, matchEn: "HELLDIVERS 2", ko: "헬다이버즈2" },
-  { appid: 1172470, matchEn: "Apex Legends", ko: "에이펙스레전드" },
+  { appid: 1172470, matchEn: "Apex Legends", ko: "에이펙스레전드", alt: ["에이펙스"] },
   { appid: 271590, matchEn: "Grand Theft Auto V", ko: "GTA5" },
-  { appid: 1174180, matchEn: "Red Dead Redemption 2", ko: "레드데드리뎀션2" },
+  { appid: 1174180, matchEn: "Red Dead Redemption 2", ko: "레드데드리뎀션2", alt: ["레데리2"] },
   { appid: 413150, matchEn: "Stardew Valley", ko: "스타듀밸리" },
-  { appid: 2694490, matchEn: "Path of Exile 2", ko: "패스오브엑자일2" },
+  { appid: 2694490, matchEn: "Path of Exile 2", ko: "패스오브엑자일2", altEn: ["POE2"] },
   { appid: 238960, matchEn: "Path of Exile", ko: "패스오브엑자일" },
   { appid: 252490, matchEn: "Rust", ko: "러스트" },
   { appid: 1966720, matchEn: "Lethal Company", ko: "리썰컴퍼니" },
@@ -42,7 +54,7 @@ export const DEFAULT_KOREAN_ALIASES: BuiltInAlias[] = [
   { appid: 1049590, matchEn: "Eternal Return", ko: "이터널리턴" },
   { appid: 2074920, matchEn: "The First Descendant", ko: "퍼스트디센던트" },
   { appid: 2767030, matchEn: "Marvel Rivals", ko: "마블라이벌즈" },
-  { appid: 1771300, matchEn: "Kingdom Come Deliverance II", ko: "킹덤컴딜리버런스2" },
+  { appid: 1771300, matchEn: "Kingdom Come Deliverance II", ko: "킹덤컴딜리버런스2", alt: ["킹덤컴2"] },
   { appid: 3164500, matchEn: "Schedule I", ko: "스케줄1" },
   { appid: 3241660, matchEn: "R.E.P.O.", ko: "레포" },
   // 추가 인기 영문 등록작 & 시리즈
@@ -56,45 +68,45 @@ export const DEFAULT_KOREAN_ALIASES: BuiltInAlias[] = [
   { appid: 812140, matchEn: "Assassin's Creed Odyssey", ko: "어쌔신크리드오디세이" },
   { appid: 1384160, matchEn: "GUILTY GEAR STRIVE", ko: "길티기어스트라이브" },
   { appid: 3679080, matchEn: "The Seven Deadly Sins Origin", ko: "일곱개의대죄오리진" },
-  { appid: 381210, matchEn: "Dead by Daylight", ko: "데드바이데이라이트" },
+  { appid: 381210, matchEn: "Dead by Daylight", ko: "데드바이데이라이트", alt: ["데바데"] },
   { appid: 1551360, matchEn: "Forza Horizon 5", ko: "포르자호라이즌5" },
-  { appid: 1203220, matchEn: "NARAKA BLADEPOINT", ko: "나라카블레이드포인트" },
-  { appid: 1426210, matchEn: "It Takes Two", ko: "잇테이크스투" },
+  { appid: 1203220, matchEn: "NARAKA BLADEPOINT", ko: "나라카블레이드포인트", alt: ["나라카"] },
+  { appid: 1426210, matchEn: "It Takes Two", ko: "잇테이크투" },
   { appid: 2001120, matchEn: "Split Fiction", ko: "스플릿픽션" },
   { appid: 367520, matchEn: "Hollow Knight", ko: "할로우나이트" },
   { appid: 294100, matchEn: "RimWorld", ko: "림월드" },
   { appid: 427520, matchEn: "Factorio", ko: "팩토리오" },
-  { appid: 108600, matchEn: "Project Zomboid", ko: "프로젝트좀보이드" },
-  { appid: 227300, matchEn: "Euro Truck Simulator 2", ko: "유로트럭시뮬레이터2" },
+  { appid: 108600, matchEn: "Project Zomboid", ko: "프로젝트좀보이드", alt: ["좀보이드"] },
+  { appid: 227300, matchEn: "Euro Truck Simulator 2", ko: "유로트럭시뮬레이터2", alt: ["유로트럭2"] },
   { appid: 289070, matchEn: "Sid Meier's Civilization VI", ko: "문명6" },
   { appid: 1295660, matchEn: "Sid Meier's Civilization VII", ko: "문명7" },
   { appid: 1142710, matchEn: "Total War WARHAMMER III", ko: "토탈워워해머3" },
   { appid: 814380, matchEn: "Sekiro Shadows Die Twice", ko: "세키로" },
   { appid: 374320, matchEn: "DARK SOULS III", ko: "다크소울3" },
-  { appid: 2050650, matchEn: "Resident Evil 4", ko: "바이오하자드4" },
+  { appid: 2050650, matchEn: "Resident Evil 4", ko: "바이오하자드RE4", alt: ["바이오하자드4"] },
   { appid: 2215430, matchEn: "Ghost of Tsushima", ko: "고스트오브쓰시마" },
   { appid: 1593500, matchEn: "God of War", ko: "갓오브워" },
   { appid: 2322010, matchEn: "God of War Ragnarok", ko: "갓오브워라그나로크" },
-  { appid: 1687950, matchEn: "Persona 5 Royal", ko: "페르소나5로열" },
+  { appid: 1687950, matchEn: "Persona 5 Royal", ko: "페르소나5더로열", alt: ["페르소나5로열"] },
   { appid: 2679460, matchEn: "Metaphor ReFantazio", ko: "메타포리판타지오" },
-  { appid: 2357570, matchEn: "Overwatch 2", ko: "오버워치2" },
-  { appid: 550, matchEn: "Left 4 Dead 2", ko: "레프트4데드2" },
+  { appid: 2357570, matchEn: "Overwatch", ko: "오버워치" },
+  { appid: 550, matchEn: "Left 4 Dead 2", ko: "레프트4데드2", alt: ["레포데2"] },
   { appid: 264710, matchEn: "Subnautica", ko: "서브노티카" },
   { appid: 1222670, matchEn: "The Sims 4", ko: "심즈4" },
   { appid: 3321460, matchEn: "Crimson Desert", ko: "붉은사막" },
-  { appid: 2868840, matchEn: "Slay the Spire 2", ko: "슬레이더스파이어2" },
-  { appid: 1030300, matchEn: "Hollow Knight Silksong", ko: "할로우나이트실크송" },
+  { appid: 2868840, matchEn: "Slay the Spire 2", ko: "슬레이더스파이어2", alt: ["슬더스2"] },
+  { appid: 1030300, matchEn: "Hollow Knight Silksong", ko: "할로우나이트실크송", alt: ["실크송"] },
   { appid: 3008130, matchEn: "Dying Light The Beast", ko: "다잉라이트더비스트" },
-  { appid: 2138330, matchEn: "Cyberpunk 2077 Phantom Liberty", ko: "팬텀리버티" },
+  { appid: 2138330, matchEn: "Cyberpunk 2077 Phantom Liberty", ko: "팬텀리버티", alt: ["사이버펑크팬텀리버티"] },
   { appid: 4435490, matchEn: "Call of Duty Modern Warfare 4", ko: "모던워페어4" },
-  { appid: 646570, matchEn: "Slay the Spire", ko: "슬레이더스파이어" },
+  { appid: 646570, matchEn: "Slay the Spire", ko: "슬레이더스파이어", alt: ["슬더스"] },
   { appid: 230410, matchEn: "Warframe", ko: "워프레임" },
   { appid: 5099290, matchEn: "Dub Night Live", ko: "더브나이트라이브" },
   { appid: 2139460, matchEn: "Once Human", ko: "원스휴먼" },
   { appid: 2622000, matchEn: "Astral Party", ko: "아스트랄파티" },
-  { appid: 4530370, matchEn: "Football Manager 27", ko: "FM27" },
+  { appid: 4530370, matchEn: "Football Manager 27", ko: "FM27", alt: ["FM2027"] },
   { appid: 985810, matchEn: "GrandChase", ko: "그랜드체이스" },
-  { appid: 1449850, matchEn: "Yu-Gi-Oh! Master Duel", ko: "마스터듀얼" },
+  { appid: 1449850, matchEn: "Yu-Gi-Oh! Master Duel", ko: "마스터듀얼", alt: ["마듀"] },
   { appid: 3357650, matchEn: "PRAGMATA", ko: "프래그마타" },
   { appid: 3764200, matchEn: "Resident Evil Requiem", ko: "바이오하자드레퀴엠" },
   { appid: 781030, matchEn: "DK Online", ko: "DK온라인" },
@@ -107,7 +119,7 @@ export const DEFAULT_KOREAN_ALIASES: BuiltInAlias[] = [
   { appid: 4115450, matchEn: "Phantom Blade Zero", ko: "팬텀블레이드제로" },
   { appid: 216150, matchEn: "MapleStory", ko: "메이플스토리" },
   { appid: 440, matchEn: "Team Fortress 2", ko: "팀포트리스2" },
-  { appid: 3052450, matchEn: "Morimens", ko: "모리멘스" },
+  { appid: 3052450, matchEn: "Morimens", ko: "모리멘스", alt: ["망각전야"] },
   { appid: 5152560, matchEn: "Quadrillion Carrots", ko: "쿼드릴리언캐럿" },
   { appid: 3932890, matchEn: "Escape from Tarkov", ko: "타르코프" },
   { appid: 552990, matchEn: "World of Warships", ko: "월드오브워쉽" },
@@ -121,12 +133,32 @@ export const DEFAULT_KOREAN_ALIASES: BuiltInAlias[] = [
   { appid: 2272360, matchEn: "Warhammer 40,000: Dawn of War IV", ko: "던오브워4" },
   { appid: 1282100, matchEn: "REMNANT II", ko: "렘넌트2" },
   { appid: 1217060, matchEn: "Gunfire Reborn", ko: "건파이어리본" },
-  { appid: 5335510, matchEn: "Moon Sweepers", ko: "문스위퍼즈" },
+  { appid: 5335510, matchEn: "Moon Sweepers", ko: "문스위퍼스" },
   { appid: 5228920, matchEn: "Brick by Brick: Tidy Up the Small Town!", ko: "브릭바이브릭" },
   { appid: 5427110, matchEn: "Lost Bitcoin", ko: "로스트비트코인" },
   { appid: 648800, matchEn: "Raft", ko: "래프트" },
   { appid: 1888160, matchEn: "ARMORED CORE VI FIRES OF RUBICON", ko: "아머드코어6" },
   { appid: 2288340, matchEn: "ACE COMBAT 8: WINGS OF THEVE", ko: "에이스컴뱃8" },
-  { appid: 359550, matchEn: "Tom Clancy's Rainbow Six Siege", ko: "레인보우식스시즈" },
+  { appid: 359550, matchEn: "Tom Clancy's Rainbow Six Siege", ko: "레인보우식스시즈", alt: ["레식"] },
   { appid: 4656000, matchEn: "BOMBANANA!", ko: "봄바나나" },
+  // 자동으로 고른 이름이 틀렸거나 AI 답에 따라 바뀔 수 있어 확인 후 고정한 게임
+  { appid: 1903340, matchEn: "Clair Obscur: Expedition 33", ko: "33원정대" },
+  { appid: 1782120, matchEn: "ZERO Sievert", ko: "제로시버트" },
+  // "스파이더맨2"는 영화 검색이 섞입니다.
+  { appid: 2651280, matchEn: "Marvel's Spider-Man 2", ko: "마블스파이더맨2" },
+  { appid: 1817070, matchEn: "Marvel's Spider-Man Remastered", ko: "스파이더맨리마스터" },
+  // "레디오어낫"은 같은 제목의 영화 검색이 섞입니다.
+  { appid: 1144200, matchEn: "Ready or Not", ko: "레디오어낫게임" },
+  // 스팀 한글 제목 "낚시 방법"은 실제 낚시 검색이 섞입니다.
+  { appid: 4001890, matchEn: "How to Fish", ko: "하우투피쉬" },
+  // "라스트오브어스"는 시리즈와 드라마 검색이 섞입니다.
+  { appid: 1888930, matchEn: "The Last of Us Part I", ko: "라스트오브어스1" },
+  { appid: 236390, matchEn: "War Thunder", ko: "워썬더" },
+  { appid: 2483190, matchEn: "Forza Horizon 6", ko: "포르자호라이즌6" },
+  { appid: 394360, matchEn: "Hearts of Iron IV", ko: "하츠오브아이언4" },
+  { appid: 1158310, matchEn: "Crusader Kings III", ko: "크루세이더킹즈3" },
+  { appid: 949230, matchEn: "Cities: Skylines II", ko: "시티즈스카이라인2" },
+  { appid: 2622380, matchEn: "ELDEN RING NIGHTREIGN", ko: "엘든링밤의통치자" },
+  { appid: 1203620, matchEn: "Enshrouded", ko: "인슈라우디드" },
+  { appid: 1477590, matchEn: "EZ2ON REBOOT : R", ko: "이지투온" },
 ];

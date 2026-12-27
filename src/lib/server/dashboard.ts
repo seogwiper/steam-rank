@@ -50,10 +50,11 @@ function dictionaryHash(): string {
 }
 
 // 결과 형식이나 키워드 선정 규칙을 바꾸면 버전을 올려 주세요.
-const VERSION = `v2:${dictionaryHash()}`;
+const VERSION = `v3:${dictionaryHash()}`;
 const SNAPSHOT_KEY = `steam-rank:dashboard:${VERSION}`;
 const LOCK_KEY = `steam-rank:dashboard-lock:${VERSION}`;
-const AI_KEY = "steam-rank:ai-keywords:v1";
+// AI에게 주는 규칙을 바꾸면 버전을 올려 주세요. (브라우저 쪽은 storage.ts의 AI_CACHE_KEY)
+const AI_KEY = "steam-rank:ai-keywords:v2";
 
 let memory: { snapshot: DashboardSnapshot; readAt: number } | null = null;
 let inflight: Promise<DashboardSnapshot> | null = null;
@@ -141,6 +142,15 @@ async function buildSnapshot(deadlineAt: number): Promise<DashboardSnapshot> {
   if (games.length === 0) throw new Error("스팀 인기 차트가 비어 있습니다.");
   const rows = games.map((game) => buildInitialRow(game, {}));
 
+  const reusedRows = new Map<number, GameDashboardRow>();
+  const previousRows = new Map(reusable?.rows.map((r) => [r.appid, r]));
+  for (const game of games) {
+    const prev = previousRows.get(game.appid);
+    if (prev && prev.nameKo === game.nameKo && prev.nameEn === game.nameEn) {
+      reusedRows.set(game.appid, { ...prev, ...game });
+    }
+  }
+
   // 사전에 없는 게임만 AI로 보완하고, 결과는 일주일 동안 재사용합니다.
   const storedAi = (await cacheGet<AiKeywordCacheMap>(AI_KEY)) ?? {};
   const ai: AiKeywordCacheMap = {};
@@ -148,10 +158,11 @@ async function buildSnapshot(deadlineAt: number): Promise<DashboardSnapshot> {
     if (startedAt - entry.updatedAt < AI_TTL_MS) ai[Number(appid)] = entry;
   }
   const unknown = rows.filter((r) => !r.isBuiltInAlias && !ai[r.appid]);
-  const geminiKey = getGeminiApiKey();
-  let aiFailed = false;
   const newlySuggested = new Set<number>();
-  if (geminiKey && unknown.length > 0) {
+  let aiFailed = false;
+  const askAi = async () => {
+    const geminiKey = getGeminiApiKey();
+    if (!geminiKey || unknown.length === 0) return;
     const chunks: (typeof unknown)[] = [];
     for (let i = 0; i < unknown.length; i += MAX_AI_GAMES) {
       chunks.push(unknown.slice(i, i + MAX_AI_GAMES));
@@ -175,55 +186,49 @@ async function buildSnapshot(deadlineAt: number): Promise<DashboardSnapshot> {
       })
     );
     await cacheSet(AI_KEY, ai, AI_TTL_MS);
-  }
+  };
 
-  const reusedRows = new Map<number, GameDashboardRow>();
-  if (reusable) {
-    const previousRows = new Map(reusable.rows.map((r) => [r.appid, r]));
-    for (const game of games) {
-      const prev = previousRows.get(game.appid);
-      if (
-        prev &&
-        prev.nameKo === game.nameKo &&
-        prev.nameEn === game.nameEn &&
-        !newlySuggested.has(game.appid)
-      ) {
-        reusedRows.set(game.appid, { ...prev, ...game });
-      }
-    }
-  }
-
-  // 후보는 전체 목록으로 만들어야 비슷한 제목끼리 걸러지므로, 조회할 키만 추립니다.
-  const { byAppId, queryKeys: allKeys } = buildKeywordCandidates(rows, ai);
-  const neededKeys = new Set<string>();
-  for (const [appid, cands] of byAppId) {
-    if (reusedRows.has(appid)) continue;
-    for (const cand of [...cands.ko, ...cands.en]) neededKeys.add(cand.key);
-  }
-  const queryKeys = allKeys.filter((key) => neededKeys.has(key));
   const volumes: Record<string, NaverKeywordApiItem> = {};
   const failedKeys = new Set<string>();
   let leadingFailures = 0;
-  for (let i = 0; i < queryKeys.length; i += NAVER_CHUNK_SIZE) {
-    if (Date.now() > deadlineAt) {
-      queryKeys.slice(i).forEach((key) => failedKeys.add(key));
-      break;
+  /** 다시 쓸 결과가 없는 게임의 이름 중 아직 조회하지 않은 것을 조회합니다. */
+  const lookUpNames = async () => {
+    // 후보는 전체 목록으로 만들어야 비슷한 제목끼리 걸러지므로, 조회할 키만 추립니다.
+    const { byAppId, queryKeys: allKeys } = buildKeywordCandidates(rows, ai);
+    const neededKeys = new Set<string>();
+    for (const [appid, cands] of byAppId) {
+      if (reusedRows.has(appid)) continue;
+      for (const cand of [...cands.ko, ...cands.en]) neededKeys.add(cand.key);
     }
-    const chunk = queryKeys.slice(i, i + NAVER_CHUNK_SIZE);
-    try {
-      Object.assign(volumes, await fetchNaverVolumes(chunk, credentials));
-    } catch (err) {
-      chunk.forEach((key) => failedKeys.add(key));
-      leadingFailures += 1;
-      if (
-        reusedRows.size === 0 &&
-        Object.keys(volumes).length === 0 &&
-        leadingFailures >= MAX_LEADING_FAILURES
-      ) {
-        throw err;
+    const queryKeys = allKeys.filter(
+      (key) => neededKeys.has(key) && !volumes[key] && !failedKeys.has(key)
+    );
+    for (let i = 0; i < queryKeys.length; i += NAVER_CHUNK_SIZE) {
+      const chunk = queryKeys.slice(i, i + NAVER_CHUNK_SIZE);
+      try {
+        Object.assign(
+          volumes,
+          await fetchNaverVolumes(chunk, credentials, deadlineAt)
+        );
+      } catch (err) {
+        chunk.forEach((key) => failedKeys.add(key));
+        leadingFailures += 1;
+        if (
+          reusedRows.size === 0 &&
+          Object.keys(volumes).length === 0 &&
+          leadingFailures >= MAX_LEADING_FAILURES
+        ) {
+          throw err;
+        }
       }
     }
-  }
+    return byAppId;
+  };
+
+  // AI 답을 기다리는 동안 이미 아는 이름부터 조회하고, AI가 준 이름은 이어서 조회합니다.
+  await Promise.all([askAi(), lookUpNames()]);
+  newlySuggested.forEach((appid) => reusedRows.delete(appid));
+  const byAppId = await lookUpNames();
 
   const resolveRow = createRowResolver(byAppId, volumes, failedKeys);
   const finalRows = rows.map(

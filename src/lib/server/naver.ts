@@ -1,12 +1,15 @@
 import crypto from "crypto";
 import { parseNaverCount, toNaverQueryKeyword } from "@/lib/keyword-utils";
 import type { NaverKeywordApiItem } from "@/lib/types";
+import { isTimeoutError } from "./timeout";
 
 const NAVER_AD_BASE_URL = "https://api.searchad.naver.com";
 const KEYWORD_TOOL_PATH = "/keywordstool";
 const BATCH_SIZE = 5;
 const BATCH_DELAY_MS = 260;
 const MAX_RETRIES = 3;
+/** 응답이 없는 요청 하나를 포기하는 시간 */
+const REQUEST_TIMEOUT_MS = 8_000;
 
 interface NaverRawKeywordEntry {
   relKeyword?: string;
@@ -37,10 +40,10 @@ function createNaverSignature(
 
 async function fetchNaverBatch(
   batchKeys: string[],
-  apiKey: string,
-  secretKey: string,
-  customerId: string
+  credentials: NaverCredentials,
+  deadlineAt: number
 ): Promise<Map<string, NaverKeywordApiItem>> {
+  const { apiKey, secretKey, customerId } = credentials;
   const hintKeywords = batchKeys.join(",");
   const url = `${NAVER_AD_BASE_URL}${KEYWORD_TOOL_PATH}?hintKeywords=${encodeURIComponent(
     hintKeywords
@@ -58,6 +61,7 @@ async function fetchNaverBatch(
       secretKey
     );
 
+    const timeoutMs = Math.min(REQUEST_TIMEOUT_MS, deadlineAt - Date.now());
     try {
       res = await fetch(url, {
         method: "GET",
@@ -68,8 +72,11 @@ async function fetchNaverBatch(
           "X-Signature": signature,
         },
         cache: "no-store",
+        signal: AbortSignal.timeout(Math.max(0, timeoutMs)),
       });
     } catch (networkErr) {
+      // 응답이 없던 요청은 다시 보내도 또 기다리게 되므로 재시도하지 않습니다.
+      if (isTimeoutError(networkErr)) throw networkErr;
       lastError =
         networkErr instanceof Error
           ? networkErr
@@ -118,9 +125,8 @@ async function fetchNaverBatch(
         await sleep(BATCH_DELAY_MS);
         const singleRes = await fetchNaverBatch(
           [singleKey],
-          apiKey,
-          secretKey,
-          customerId
+          credentials,
+          deadlineAt
         );
         for (const [k, v] of singleRes.entries()) {
           fallbackMap.set(k, v);
@@ -240,21 +246,29 @@ export function getNaverCredentials(): NaverCredentials {
   return { apiKey, secretKey, customerId };
 }
 
-/** 정규화·중복 제거된 키워드의 월간 검색량을 5개씩 나눠 조회합니다. */
+/**
+ * 정규화·중복 제거된 키워드의 월간 검색량을 5개씩 나눠 조회합니다.
+ * deadlineAt(epoch ms)이 지나면 기다리던 응답도 포기하고 실패로 처리합니다.
+ */
 export async function fetchNaverVolumes(
   keys: string[],
-  { apiKey, secretKey, customerId }: NaverCredentials
+  credentials: NaverCredentials,
+  deadlineAt = Infinity
 ): Promise<Record<string, NaverKeywordApiItem>> {
   const results: Record<string, NaverKeywordApiItem> = {};
-  for (let i = 0; i < keys.length; i += BATCH_SIZE) {
-    if (i > 0) await sleep(BATCH_DELAY_MS);
-    const batch = await fetchNaverBatch(
-      keys.slice(i, i + BATCH_SIZE),
-      apiKey,
-      secretKey,
-      customerId
-    );
-    for (const [key, value] of batch) results[key] = value;
+  try {
+    for (let i = 0; i < keys.length; i += BATCH_SIZE) {
+      if (i > 0) await sleep(BATCH_DELAY_MS);
+      const batch = await fetchNaverBatch(
+        keys.slice(i, i + BATCH_SIZE),
+        credentials,
+        deadlineAt
+      );
+      for (const [key, value] of batch) results[key] = value;
+    }
+  } catch (err) {
+    if (!isTimeoutError(err)) throw err;
+    throw new Error("네이버 검색광고 API가 제때 응답하지 않았습니다.");
   }
   return results;
 }

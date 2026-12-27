@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { ExternalLink, X } from "lucide-react";
+import { useDialog } from "@/lib/use-dialog";
 
 const ANALYSIS_ORIGIN = "https://rujinple.vercel.app";
 
@@ -18,15 +19,9 @@ interface AnalysisModalProps {
 export function AnalysisModal({ keyword, onClose }: AnalysisModalProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const backdropProps = useDialog(true, onClose, closeRef);
 
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    closeRef.current?.focus();
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
     // 팝업 안쪽(러진플)을 누른 뒤의 Esc는 러진플이 메시지로 알려 줍니다.
     const onMessage = (e: MessageEvent) => {
       const frame = frameRef.current?.contentWindow;
@@ -39,14 +34,8 @@ export function AnalysisModal({ keyword, onClose }: AnalysisModalProps) {
         onClose();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
     window.addEventListener("message", onMessage);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("message", onMessage);
-      document.body.style.overflow = previousOverflow;
-      opener?.focus({ preventScroll: true });
-    };
+    return () => window.removeEventListener("message", onMessage);
   }, [onClose]);
 
   const url = buildAnalysisUrl(keyword);
@@ -57,9 +46,7 @@ export function AnalysisModal({ keyword, onClose }: AnalysisModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label={`${keyword} 키워드 분석`}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropProps}
     >
       <div className="flex h-[90vh] w-full max-w-[1040px] flex-col overflow-hidden rounded-2xl border border-[#EAE2DA] bg-[#FCF9F6] shadow-xl">
         <div className="flex items-center justify-between gap-3 border-b border-[#EAE2DA] bg-white px-4 py-2.5">

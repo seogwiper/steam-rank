@@ -6,14 +6,18 @@ import { AliasModal } from "./AliasModal";
 import { Header } from "./Header";
 import { AnalysisModal } from "./AnalysisModal";
 import { RankingTable } from "./RankingTable";
+import { getAliasNames } from "@/lib/default-aliases";
 import { buildDemoRows } from "@/lib/demo-data";
 import {
   buildCsvContent,
   buildInitialRow,
   computeCombinedRow,
+  findBuiltInAlias,
   getRankDelta,
   hasFailedVolume,
   resolveGameKeywords,
+  toNaverQueryKeyword,
+  toSearchText,
 } from "@/lib/keyword-utils";
 import {
   buildKeywordCandidates,
@@ -83,13 +87,25 @@ function getDeltaSortScore(row: GameDashboardRow): number {
 /** 화면에 숫자가 없는 칸("-", "동일", "재조회 필요")은 null을 돌려줍니다. */
 function getVolumeSortValue(
   row: GameDashboardRow,
-  lang: "ko" | "en"
+  key: "koVolume" | "enVolume" | "totalVolume"
 ): number | null {
-  const queryKey = lang === "ko" ? row.queryKeyKo : row.queryKeyEn;
-  const volume = lang === "ko" ? row.volumeKo : row.volumeEn;
-  if (!queryKey || volume.status === "error") return null;
-  if (lang === "en" && row.isSameKeyword) return null;
+  if (key === "totalVolume") {
+    return hasFailedVolume(row) ? null : row.combinedTotal;
+  }
+  const isKo = key === "koVolume";
+  const volume = isKo ? row.volumeKo : row.volumeEn;
+  if (!(isKo ? row.queryKeyKo : row.queryKeyEn)) return null;
+  if (volume.status === "error" || (!isKo && row.isSameKeyword)) return null;
   return volume.total;
+}
+
+/** 저장할 수 없는 키워드 입력이면 그 이유를 돌려줍니다. */
+function getKeywordInputError(ko: string, en: string): string | null {
+  if (!ko && !en) return "한글과 영문 중 하나는 입력해 주세요.";
+  const unusable = [ko, en].find((text) => text && !toNaverQueryKeyword(text));
+  return unusable
+    ? `'${unusable}'(으)로는 조회할 수 없어요. 한글, 영문, 숫자로 입력해 주세요.`
+    : null;
 }
 
 export function DashboardClient() {
@@ -130,6 +146,8 @@ export function DashboardClient() {
   const rowsRef = useRef<GameDashboardRow[]>([]);
   const customAliasesRef = useRef<CustomAliasMap>({});
   const updatedAtRef = useRef<number | null>(null);
+  // 화면에 있는 결과를 서버가 언제 조회한 것인지. 직접 조회한 결과면 null입니다.
+  const volumesAtRef = useRef<number | null>(null);
   const isFetchingRef = useRef(false);
   const isDemoRef = useRef(false);
   const editsDuringFetchRef = useRef<Map<number, RowEdit>>(new Map());
@@ -174,6 +192,7 @@ export function DashboardClient() {
     saveCachedDashboard({
       limit: FIXED_LIMIT,
       updatedAt: updatedAtRef.current,
+      volumesAt: volumesAtRef.current,
       rows: rowsRef.current,
       isDemo: false,
     });
@@ -410,6 +429,7 @@ export function DashboardClient() {
 
       commitRows(applyEdits(finalRows));
       commitUpdatedAt(Date.now());
+      volumesAtRef.current = null;
       isFetchingRef.current = false;
 
       if (missingApiKeys) return;
@@ -526,13 +546,17 @@ export function DashboardClient() {
       // 직접 조회한 결과가 서버 것보다 새로우면 그대로 둡니다.
       const keepLocal =
         mode === "background" && data.updatedAt < (updatedAtRef.current ?? 0);
+      const isSameLookup =
+        keepLocal || (data.volumesAt ?? null) === volumesAtRef.current;
       const nextRows = (keepLocal ? rowsRef.current : data.rows).map((row) => {
         if (!aliases[row.appid]) return row;
         const resolved = resolveGameKeywords(row, aliases);
         const prev = previous.get(row.appid);
-        // 이미 조회해 둔 수정 키워드는 새로고침이 아니면 다시 조회하지 않습니다.
+        // 이미 조회해 둔 수정 키워드는 새로고침하거나 서버가 검색량을 새로 조회했을 때만
+        // 다시 조회합니다.
         if (
           mode !== "refresh" &&
+          isSameLookup &&
           prev &&
           prev.queryKeyKo === resolved.queryKeyKo &&
           prev.queryKeyEn === resolved.queryKeyEn &&
@@ -563,7 +587,10 @@ export function DashboardClient() {
           return edit ? computeCombinedRow({ ...row, ...edit }) : row;
         });
       commitRows(applyEdits(nextRows));
-      if (!keepLocal) commitUpdatedAt(data.updatedAt);
+      if (!keepLocal) {
+        commitUpdatedAt(data.updatedAt);
+        volumesAtRef.current = data.volumesAt ?? null;
+      }
       setIsFromCache(false);
 
       if (pendingKeys.size > 0) {
@@ -612,7 +639,11 @@ export function DashboardClient() {
       if (data.complete === false) {
         showToast("일부 게임은 조회에 실패해 '재조회 필요'로 표시했어요.");
       } else if (mode === "refresh") {
-        showToast("지금 스팀 순위로 갱신했어요.");
+        showToast(
+          data.aiFailed
+            ? "순위는 갱신했지만 AI 한글명 보완에 실패했어요. 새로고침하면 다시 시도합니다."
+            : "지금 스팀 순위로 갱신했어요."
+        );
       }
       if (data.refreshing && polls < MAX_REFRESH_POLLS) {
         pollTimerRef.current = setTimeout(
@@ -643,6 +674,7 @@ export function DashboardClient() {
     if (cached && cached.rows.length > 0) {
       commitRows(cached.rows);
       commitUpdatedAt(cached.updatedAt);
+      volumesAtRef.current = cached.volumesAt ?? null;
       setIsFromCache(true);
       commitIsDemo(Boolean(cached.isDemo));
       setIsLoading(false);
@@ -670,6 +702,7 @@ export function DashboardClient() {
     const demoRows = buildDemoRows(customAliases);
     commitRows(demoRows);
     commitUpdatedAt(Date.now());
+    volumesAtRef.current = null;
     commitIsDemo(true);
     setIsFromCache(false);
     setErrorBanner(null);
@@ -687,17 +720,21 @@ export function DashboardClient() {
     }
   };
 
-  // Inline keyword edit + single-row instant Naver re-fetch
+  /** 키워드를 저장하고 그 게임만 바로 다시 조회합니다. 저장하지 않았으면 false를 돌려줍니다. */
   const handleSaveInlineKeyword = async (
     appid: number,
     keywordKo: string,
     keywordEn: string | undefined
-  ) => {
+  ): Promise<boolean> => {
     const targetRow = rowsRef.current.find((r) => r.appid === appid);
-    if (!targetRow) return;
-    if (!keywordKo && !(keywordEn ?? targetRow.keywordEn)) {
-      showToast("한글과 영문 중 하나는 입력해 주세요.");
-      return;
+    if (!targetRow) return false;
+    const inputError = getKeywordInputError(
+      keywordKo,
+      keywordEn ?? targetRow.keywordEn
+    );
+    if (inputError) {
+      showToast(inputError);
+      return false;
     }
 
     const nextAliases: CustomAliasMap = {
@@ -754,7 +791,7 @@ export function DashboardClient() {
       );
       commitRows(updatedRows);
       showToast(`'${label}' 키워드를 저장했어요 (데모 모드).`);
-      return;
+      return true;
     }
 
     setRefreshingAppIds((prev) => new Set(prev).add(appid));
@@ -799,29 +836,29 @@ export function DashboardClient() {
         return next;
       });
     }
+    return true;
   };
 
   const handleSaveModalAlias = (
     appid: number,
     keywordKo: string,
     keywordEn?: string
-  ) => {
-    const nextAliases: CustomAliasMap = {
-      ...customAliasesRef.current,
-      [appid]: {
-        keywordKo,
-        keywordEn,
-        updatedAt: Date.now(),
-      },
-    };
-    commitAliases(nextAliases);
-
-    const exists = rowsRef.current.some((r) => r.appid === appid);
-    if (exists) {
-      void handleSaveInlineKeyword(appid, keywordKo, keywordEn);
-    } else {
-      showToast(`AppID ${appid} 커스텀 한글명을 저장했어요.`);
+  ): boolean => {
+    const inputError = getKeywordInputError(keywordKo, keywordEn ?? "");
+    if (inputError) {
+      showToast(inputError);
+      return false;
     }
+    if (rowsRef.current.some((r) => r.appid === appid)) {
+      void handleSaveInlineKeyword(appid, keywordKo, keywordEn);
+      return true;
+    }
+    commitAliases({
+      ...customAliasesRef.current,
+      [appid]: { keywordKo, keywordEn, updatedAt: Date.now() },
+    });
+    showToast(`AppID ${appid} 커스텀 한글명을 저장했어요.`);
+    return true;
   };
 
   const handleDeleteModalAlias = (appid: number) => {
@@ -854,10 +891,10 @@ export function DashboardClient() {
           cmp = a.consecutiveWeeks - b.consecutiveWeeks;
           break;
         case "koVolume":
-        case "enVolume": {
-          const lang = sortKey === "koVolume" ? "ko" : "en";
-          const va = getVolumeSortValue(a, lang);
-          const vb = getVolumeSortValue(b, lang);
+        case "enVolume":
+        case "totalVolume": {
+          const va = getVolumeSortValue(a, sortKey);
+          const vb = getVolumeSortValue(b, sortKey);
           // 숫자가 없는 행은 정렬 방향과 관계없이 항상 아래에 둡니다.
           if (va === null || vb === null) {
             if (va !== vb) return va === null ? 1 : -1;
@@ -875,24 +912,39 @@ export function DashboardClient() {
         case "discountPercent":
           cmp = a.discountPercent - b.discountPercent;
           break;
-        case "totalVolume":
-        default:
-          cmp = a.combinedTotal - b.combinedTotal;
-          break;
       }
       return cmp !== 0 ? cmp * mult : a.rank - b.rank;
     });
   }, [rows, sortKey, sortDir]);
 
+  // 화면에 보이는 이름뿐 아니라 사전에 있는 다른 이름으로도 찾을 수 있게 합니다.
+  const searchTexts = useMemo(
+    () =>
+      new Map(
+        rows.map((row) => {
+          const alias =
+            row.isBuiltInAlias || row.isCustomAlias
+              ? findBuiltInAlias(row.appid, row.nameEn)
+              : null;
+          const names = [
+            row.nameKo,
+            row.nameEn,
+            row.keywordKo,
+            row.keywordEn,
+            ...(alias ? getAliasNames(alias) : []),
+          ];
+          return [row.appid, names.map(toSearchText)];
+        })
+      ),
+    [rows]
+  );
   const filteredRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = toSearchText(searchQuery);
     if (!q) return sortedRows;
     return sortedRows.filter((row) =>
-      `${row.nameKo} ${row.nameEn} ${row.keywordKo} ${row.keywordEn}`
-        .toLowerCase()
-        .includes(q)
+      searchTexts.get(row.appid)?.some((text) => text.includes(q))
     );
-  }, [sortedRows, searchQuery]);
+  }, [sortedRows, searchQuery, searchTexts]);
 
   // 검색으로 가려진 행도 "N개 선택됨"에 포함되므로 전체 목록에서 찾습니다.
   const selectedRows = sortedRows.filter((r) => selectedAppIds.has(r.appid));
@@ -906,15 +958,17 @@ export function DashboardClient() {
     });
   };
 
+  /** 지금 보이는 게임만 선택하거나 해제합니다. 검색으로 가려진 선택은 그대로 둡니다. */
   const handleToggleSelectAll = () => {
-    const allSelected =
-      filteredRows.length > 0 &&
-      filteredRows.every((r) => selectedAppIds.has(r.appid));
-    if (allSelected) {
-      setSelectedAppIds(new Set());
-    } else {
-      setSelectedAppIds(new Set(filteredRows.map((r) => r.appid)));
-    }
+    const allSelected = filteredRows.every((r) => selectedAppIds.has(r.appid));
+    setSelectedAppIds((prev) => {
+      const next = new Set(prev);
+      for (const { appid } of filteredRows) {
+        if (allSelected) next.delete(appid);
+        else next.add(appid);
+      }
+      return next;
+    });
   };
 
   const triggerCsvDownload = (targetRows: GameDashboardRow[], suffix: string) => {
@@ -933,7 +987,8 @@ export function DashboardClient() {
     a.href = url;
     a.download = `steam-rank-${suffix}-${dateStr}.csv`;
     a.click();
-    URL.revokeObjectURL(url);
+    // 바로 지우면 사파리에서 저장이 취소될 수 있어 잠시 뒤에 지웁니다.
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
     showToast(`${targetRows.length}개 게임 CSV를 다운로드했어요.`);
   };
 
@@ -969,7 +1024,12 @@ export function DashboardClient() {
         totalCount={rows.length}
         onRefresh={handleRefresh}
         onOpenAliasModal={() => setIsAliasModalOpen(true)}
-        onDownloadCsv={() => triggerCsvDownload(filteredRows, "top100")}
+        onDownloadCsv={() =>
+          triggerCsvDownload(
+            filteredRows,
+            filteredRows.length < rows.length ? "search" : "top100"
+          )
+        }
       />
 
       <main className="mx-auto max-w-[1380px] space-y-4 px-4 pt-5 sm:px-6">
@@ -997,6 +1057,7 @@ export function DashboardClient() {
           sortDir={sortDir}
           onHeaderSort={handleSortChange}
           selectedAppIds={selectedAppIds}
+          selectedCount={selectedRows.length}
           onToggleSelect={handleToggleSelect}
           onToggleSelectAll={handleToggleSelectAll}
           onClearSelection={() => setSelectedAppIds(new Set())}

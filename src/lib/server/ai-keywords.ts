@@ -25,6 +25,8 @@ const GEMINI_ENDPOINTS = [
 
 // 과부하(503)·호출 제한(429)처럼 잠시 뒤 풀리는 오류는 이 간격(ms)으로 재시도합니다.
 const RETRY_DELAYS_MS = [1_000, 2_500];
+// AI 보완은 없어도 되는 단계이므로, 재시도까지 합쳐 이 시간을 넘기면 포기합니다.
+const TIMEOUT_MS = 15_000;
 
 const GENERIC_SUFFIX = /\s*(?:게임|스팀|steam|game|download|다운로드)$/i;
 
@@ -69,6 +71,7 @@ async function callGemini(apiKey: string, prompt: string): Promise<string> {
     },
   });
 
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
   let lastError = "Gemini API 호출 실패";
 
   for (const endpoint of GEMINI_ENDPOINTS) {
@@ -81,6 +84,7 @@ async function callGemini(apiKey: string, prompt: string): Promise<string> {
         },
         body,
         cache: "no-store",
+        signal,
       });
 
     let res = await request();
@@ -148,6 +152,8 @@ export async function suggestKeywords(
    - 예: "Hollow Knight: Silksong" -> ko: ["할로우나이트실크송"], en: ["Hollow Knight Silksong"] ("할로우나이트" 금지)
    - 예: "Call of Duty: Modern Warfare 4" -> "콜오브듀티" 금지
    - 부제만 단독으로 넣는 것도 금지한다. 예: "소녀전선2: 망명" -> ko: ["소녀전선2망명", "소녀전선2"] ("망명" 금지)
+   - 영화·드라마·일반 단어와 똑같은 이름은 다른 검색이 섞이므로 넣지 않는다. 예: "Marvel's Spider-Man 2" -> ko: ["마블스파이더맨2"] ("스파이더맨2" 금지)
+   - 한글 음차는 한국 커뮤니티에서 실제로 쓰는 표기로 넣는다. 예: "It Takes Two" -> ko: ["잇테이크투"], "ZERO Sievert" -> ko: ["제로시버트"]
 5. 절대 금지:
    - 특수문자(:, -, !, ., ', ~) 포함 금지
    - "en", "kr", "게임", "스팀", "공략", "다운로드" 같은 접미사 추가 절대 금지 (예: "붉은사막en" 금지)

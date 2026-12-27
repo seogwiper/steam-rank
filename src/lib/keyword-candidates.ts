@@ -1,8 +1,9 @@
-import { DEFAULT_KOREAN_ALIASES } from "./default-aliases";
+import { DEFAULT_KOREAN_ALIASES, getAliasNames } from "./default-aliases";
 import {
   extractKoreanOnly,
   extractMainTitle,
   extractSubtitleKeys,
+  findBuiltInAlias,
   hasHangul,
   toNaverQueryKeyword,
 } from "./keyword-utils";
@@ -42,6 +43,7 @@ const FRANCHISE_KEYS = new Set(
     "Dark Souls", "다크 소울", "Persona", "페르소나",
     "Forza Horizon", "포르자 호라이즌",
     "Tom Clancy's", "톰 클랜시", "Battlefield", "배틀필드",
+    "ARK", "Kingdom Come", "킹덤컴", "Cities", "시티즈",
   ].map(toNaverQueryKeyword)
 );
 
@@ -57,8 +59,8 @@ function buildTitleOwners(rows: GameDashboardRow[]): Map<string, Set<number>> {
   };
   for (const alias of DEFAULT_KOREAN_ALIASES) {
     if (!alias.appid) continue;
-    add(alias.ko, alias.appid);
     add(alias.matchEn, alias.appid);
+    for (const name of getAliasNames(alias)) add(name, alias.appid);
   }
   for (const row of rows) {
     add(row.keywordKo, row.appid);
@@ -103,6 +105,11 @@ export function buildKeywordCandidates(
 
     if (!row.isCustomAlias) {
       // 내장 사전은 확인된 이름이므로 AI 후보로 바꾸지 않습니다.
+      const alias = row.isBuiltInAlias
+        ? findBuiltInAlias(row.appid, row.nameEn)
+        : null;
+      for (const k of alias?.alt ?? []) push("ko", k, false);
+      for (const e of alias?.altEn ?? []) push("en", e, false);
       const ai = row.isBuiltInAlias ? undefined : aiCache[row.appid];
       // 부제만 단독으로 쓰면 "망명"처럼 게임과 무관한 일반 단어의 검색량이 잡힙니다.
       const subtitleKeys = extractSubtitleKeys(row.nameKo);
@@ -134,8 +141,9 @@ export interface PickedKeyword {
 }
 
 /**
- * 정식 제목·AI 후보 중 검색량이 가장 큰 것을 고르고,
+ * 정식 제목·사전의 다른 이름·AI 후보 중 검색량이 가장 큰 것을 고르고,
  * 모두 검색량이 없을 때만 메인 타이틀 폴백을 사용합니다.
+ * 후보 하나라도 조회에 실패하면 어느 이름이 가장 큰지 알 수 없으므로 실패로 봅니다.
  */
 export function pickKeyword(
   list: KeywordCandidate[],
@@ -160,8 +168,10 @@ export function pickKeyword(
   };
 
   const primary = evaluate(list.filter((c) => !c.isFallback));
+  if (primary.failed) {
+    return { entry: primary.best?.entry ?? list[0], failed: true };
+  }
   if (primary.best?.item?.total) return primary.best;
-  if (primary.failed) return { entry: list[0], failed: true };
   if (primary.pending) return primary.best ?? { entry: list[0], failed: false };
 
   const fallback = evaluate(list.filter((c) => c.isFallback));

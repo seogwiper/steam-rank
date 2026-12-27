@@ -1,4 +1,5 @@
 import type { SteamGame, TopLimit } from "@/lib/types";
+import { isTimeoutError } from "./timeout";
 
 interface SteamApiAssetInfo {
   asset_url_format?: string;
@@ -44,6 +45,8 @@ const COUNTRY = "KR";
 const SORT_TOP_SELLERS = 10;
 const WEEK_SECONDS = 7 * 24 * 60 * 60;
 const WEEKLY_REVALIDATE_SECONDS = 60 * 60;
+/** 스팀이 응답하지 않을 때 포기하는 시간 */
+const TIMEOUT_MS = 8_000;
 
 type SteamLanguage = "koreana" | "english";
 
@@ -53,13 +56,22 @@ function buildUrl(method: string, input: object): string {
   )}`;
 }
 
-async function fetchJson<T>(url: string, revalidate?: number): Promise<T> {
-  const res = await fetch(
-    url,
-    revalidate ? { next: { revalidate } } : { cache: "no-store" }
-  );
-  if (!res.ok) throw new Error(`스팀 API 응답 오류 (${res.status})`);
-  return (await res.json()) as T;
+async function fetchJson<T>(
+  url: string,
+  revalidate?: number,
+  signal = AbortSignal.timeout(TIMEOUT_MS)
+): Promise<T> {
+  try {
+    const res = await fetch(url, {
+      signal,
+      ...(revalidate ? { next: { revalidate } } : { cache: "no-store" }),
+    });
+    if (!res.ok) throw new Error(`스팀 API 응답 오류 (${res.status})`);
+    return (await res.json()) as T;
+  } catch (err) {
+    if (!isTimeoutError(err)) throw err;
+    throw new Error("스팀이 제때 응답하지 않았습니다.");
+  }
 }
 
 /** 지금 이 순간의 스팀 한국 최고 인기 게임(판매 수익순) */
@@ -86,10 +98,13 @@ async function fetchLiveTopSellers(
 async function fetchWeeklyBaseline(): Promise<Map<number, WeeklyEntry> | null> {
   const method = "IStoreTopSellersService/GetWeeklyTopSellers";
   const context = { language: "english", country_code: COUNTRY };
+  // 두 번 이어서 받으므로 제한 시간도 합쳐서 잽니다.
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
   try {
     const latest = await fetchJson<SteamApiWeeklyResponse>(
       buildUrl(method, { context, page_count: 1 }),
-      WEEKLY_REVALIDATE_SECONDS
+      WEEKLY_REVALIDATE_SECONDS,
+      signal
     );
     const latestStart = latest.response?.start_date;
     if (!latestStart) return null;
@@ -100,7 +115,8 @@ async function fetchWeeklyBaseline(): Promise<Map<number, WeeklyEntry> | null> {
         start_date: latestStart - WEEK_SECONDS,
         page_count: 100,
       }),
-      WEEKLY_REVALIDATE_SECONDS
+      WEEKLY_REVALIDATE_SECONDS,
+      signal
     );
     const ranks = baseline.response?.ranks ?? [];
     if (ranks.length === 0) return null;

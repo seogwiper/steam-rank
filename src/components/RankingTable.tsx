@@ -25,16 +25,18 @@ interface RankingTableProps {
   sortDir: SortDirection;
   onHeaderSort: (key: SortKey) => void;
   selectedAppIds: Set<number>;
+  selectedCount: number;
   onToggleSelect: (appid: number) => void;
   onToggleSelectAll: () => void;
   onClearSelection: () => void;
   onCopySelectedKeywords: () => void;
   onDownloadSelectedCsv: () => void;
+  /** 저장할 수 없는 입력이면 false를 돌려줍니다. */
   onSaveInlineKeyword: (
     appid: number,
     keywordKo: string,
     keywordEn: string
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   refreshingAppIds: Set<number>;
   onOpenAnalysis: (keyword: string) => void;
 }
@@ -106,6 +108,7 @@ export function RankingTable({
   sortDir,
   onHeaderSort,
   selectedAppIds,
+  selectedCount,
   onToggleSelect,
   onToggleSelectAll,
   onClearSelection,
@@ -135,7 +138,12 @@ export function RankingTable({
   };
 
   const handleSave = async (appid: number) => {
-    await onSaveInlineKeyword(appid, draftKo.trim(), draftEn.trim());
+    const saved = await onSaveInlineKeyword(
+      appid,
+      draftKo.trim(),
+      draftEn.trim()
+    );
+    if (!saved) return;
     // 저장을 기다리는 동안 다른 행을 열었다면 그 편집창은 닫지 않습니다.
     setEditingAppId((current) => (current === appid ? null : current));
   };
@@ -380,9 +388,25 @@ export function RankingTable({
                             </div>
 
                             {isEditing && (
-                              <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-[#DCE8DF] bg-[#F7FBF8] p-2">
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  void handleSave(row.appid);
+                                }}
+                                onKeyDown={(e) => {
+                                  // 한글을 조합하는 중의 Esc는 글자 입력을 취소하는 키입니다.
+                                  if (
+                                    e.key === "Escape" &&
+                                    !e.nativeEvent.isComposing
+                                  ) {
+                                    cancelEditing();
+                                  }
+                                }}
+                                className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-[#DCE8DF] bg-[#F7FBF8] p-2"
+                              >
                                 <input
                                   type="text"
+                                  autoFocus
                                   value={draftKo}
                                   onChange={(e) => setDraftKo(e.target.value)}
                                   placeholder="한글 조회 키워드"
@@ -396,8 +420,7 @@ export function RankingTable({
                                   className="w-full max-w-[128px] rounded-lg border border-[#D8E2DA] bg-white px-2 py-1 text-[12px] text-[#2C2825] focus:border-[#5A8165] focus:outline-none"
                                 />
                                 <button
-                                  type="button"
-                                  onClick={() => handleSave(row.appid)}
+                                  type="submit"
                                   disabled={isRowRefreshing}
                                   className="inline-flex items-center gap-1 rounded-lg bg-[#5A8165] px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-[#4B6F55] disabled:opacity-60"
                                 >
@@ -416,7 +439,7 @@ export function RankingTable({
                                 >
                                   <X className="h-3.5 w-3.5" />
                                 </button>
-                              </div>
+                              </form>
                             )}
                           </div>
                         </div>
@@ -593,10 +616,10 @@ export function RankingTable({
       </div>
 
       {/* Floating Multi-select Action Bar */}
-      {selectedAppIds.size > 0 && (
+      {selectedCount > 0 && (
         <div className="fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-[#D9CEC2] bg-[#2C2825] px-4 py-2.5 text-white shadow-lg">
           <span className="text-[12.5px] font-semibold tabular-nums">
-            {selectedAppIds.size}개 선택됨
+            {selectedCount}개 선택됨
           </span>
           <span className="h-3.5 w-px bg-white/20" />
           <button

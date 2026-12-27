@@ -82,6 +82,7 @@ export interface NaverKeywordApiItem {
 export interface CachedDashboardPayload {
   limit: TopLimit;
   updatedAt: number; // epoch ms
+  volumesAt?: number | null; // 이 결과를 만든 서버 조회 시각 (직접 조회했으면 null)
   rows: GameDashboardRow[];
   isDemo?: boolean;
 }

@@ -1,4 +1,4 @@
-import { DEFAULT_KOREAN_ALIASES } from "./default-aliases";
+import { DEFAULT_KOREAN_ALIASES, type BuiltInAlias } from "./default-aliases";
 import type {
   CustomAliasMap,
   GameDashboardRow,
@@ -57,9 +57,9 @@ export function normalizeKeyword(raw: string): string {
     .replace(/[～~][^～~]{2,}[～~]/g, " ")
     // 괄호 안의 에디션/연도 부가 정보 제거 (예: (2024), (Deluxe Edition))
     .replace(/\([^)]*(?:edition|goty|remastered|bundle|enhanced|cut|pack|reloaded)[^)]*\)/gi, " ")
-    // 상표권 및 주요 특수문자 제거
-    .replace(/[®™©]/g, "")
-    .replace(/[:\-—–/·•|!?~～_+*[\]{}()<>"'`]/g, " ");
+    // 상표권 및 주요 특수문자 제거. 작은따옴표는 띄우지 않고 붙입니다. (Director's Cut -> Directors Cut)
+    .replace(/[®™©'’`]/g, "")
+    .replace(/[:\-—–/·•|!?~～_+*[\]{}()<>"]/g, " ");
 
   for (const pattern of EDITION_PATTERNS) {
     cleaned = cleaned.replace(pattern, " ");
@@ -209,18 +209,30 @@ export function createEmptyVolume(
 }
 
 /**
- * 내장 기본 사전에서 appid 또는 정제된 영문명으로 한글 별칭을 찾습니다.
+ * 내장 기본 사전에서 appid 또는 정제된 영문명으로 게임을 찾습니다.
  * 부제를 뗀 제목으로는 찾지 않습니다. (후속작·DLC에 본편 이름이 붙는 것을 방지)
  */
-export function findBuiltInAlias(appid: number, nameEn: string): string | null {
+export function findBuiltInAlias(
+  appid: number,
+  nameEn: string
+): BuiltInAlias | null {
   const byId = DEFAULT_KOREAN_ALIASES.find((item) => item.appid === appid);
-  if (byId) return byId.ko;
+  if (byId) return byId;
 
   const normEn = normalizeKeyword(nameEn).toLowerCase();
-  const byName = DEFAULT_KOREAN_ALIASES.find(
-    (item) => normalizeKeyword(item.matchEn).toLowerCase() === normEn
+  return (
+    DEFAULT_KOREAN_ALIASES.find(
+      (item) => normalizeKeyword(item.matchEn).toLowerCase() === normEn
+    ) ?? null
   );
-  return byName ? byName.ko : null;
+}
+
+/** 띄어쓰기와 기호를 무시하고 찾을 수 있도록 글자와 숫자만 남깁니다. */
+export function toSearchText(text: string): string {
+  return text
+    .replace(/[\s\p{P}\p{S}]+/gu, "")
+    .normalize("NFKC")
+    .toLowerCase();
 }
 
 export function hasHangul(text: string): boolean {
@@ -259,7 +271,7 @@ export function resolveGameKeywords(
     keywordKo = custom.keywordKo.trim();
     isCustomAlias = true;
   } else if (builtIn) {
-    keywordKo = builtIn;
+    keywordKo = builtIn.ko;
     isBuiltInAlias = true;
   } else if (hasHangul(normalizedSteamKo)) {
     keywordKo = extractKoreanOnly(game.nameKo) || normalizedSteamKo;
@@ -407,28 +419,30 @@ export function buildCsvContent(rows: GameDashboardRow[]): string {
     return str;
   };
 
+  // 화면과 같게, 조회할 키워드가 없는 칸은 "-"로, 조회에 실패한 칸은 "조회실패"로 씁니다.
   const FAILED = "조회실패";
+  const volumeCells = (volume: KeywordVolume, skip: boolean) => {
+    if (skip) return ["-", "-", "-"];
+    if (volume.status === "error") return [FAILED, FAILED, FAILED];
+    return [volume.pcDisplay, volume.mobileDisplay, volume.total];
+  };
   const lines = rows.map((r) => {
-    const koFailed = Boolean(r.queryKeyKo) && r.volumeKo.status === "error";
-    const enFailed = Boolean(r.queryKeyEn) && r.volumeEn.status === "error";
-    const anyFailed = koFailed || enFailed;
+    const anyFailed = hasFailedVolume(r);
+    // 주간 차트를 받지 못한 결과는 연속 주가 0입니다.
+    const hasWeekly = r.consecutiveWeeks > 0;
     return [
       r.rank,
-      r.lastWeekRank || "NEW",
-      `${r.consecutiveWeeks}주`,
+      hasWeekly ? r.lastWeekRank || "NEW" : "-",
+      hasWeekly ? `${r.consecutiveWeeks}주` : "-",
       r.appid,
       r.nameKo,
       r.nameEn,
       r.discountPercent,
       r.formattedPrice,
       r.keywordKo,
-      koFailed ? FAILED : r.volumeKo.pcDisplay,
-      koFailed ? FAILED : r.volumeKo.mobileDisplay,
-      koFailed ? FAILED : r.volumeKo.total,
+      ...volumeCells(r.volumeKo, !r.queryKeyKo),
       r.isSameKeyword ? "동일" : r.keywordEn,
-      r.isSameKeyword ? "-" : enFailed ? FAILED : r.volumeEn.pcDisplay,
-      r.isSameKeyword ? "-" : enFailed ? FAILED : r.volumeEn.mobileDisplay,
-      r.isSameKeyword ? "-" : enFailed ? FAILED : r.volumeEn.total,
+      ...volumeCells(r.volumeEn, r.isSameKeyword || !r.queryKeyEn),
       anyFailed ? FAILED : r.combinedPc,
       anyFailed ? FAILED : r.combinedMobile,
       anyFailed ? FAILED : r.combinedTotal,

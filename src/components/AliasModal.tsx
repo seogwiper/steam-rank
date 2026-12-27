@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { BookOpen, Plus, Search, Trash2, X } from "lucide-react";
-import { DEFAULT_KOREAN_ALIASES } from "@/lib/default-aliases";
+import { DEFAULT_KOREAN_ALIASES, getAliasNames } from "@/lib/default-aliases";
+import { toSearchText } from "@/lib/keyword-utils";
+import { useDialog } from "@/lib/use-dialog";
 import type { CustomAliasMap, GameDashboardRow } from "@/lib/types";
 
 interface AliasModalProps {
@@ -10,7 +12,12 @@ interface AliasModalProps {
   onClose: () => void;
   customAliases: CustomAliasMap;
   rows: GameDashboardRow[];
-  onSaveAlias: (appid: number, keywordKo: string, keywordEn?: string) => void;
+  /** 저장할 수 없는 입력이면 false를 돌려줍니다. */
+  onSaveAlias: (
+    appid: number,
+    keywordKo: string,
+    keywordEn?: string
+  ) => boolean;
   onDeleteAlias: (appid: number) => void;
 }
 
@@ -26,6 +33,8 @@ export function AliasModal({
   const [newAppId, setNewAppId] = useState("");
   const [newKo, setNewKo] = useState("");
   const [newEn, setNewEn] = useState("");
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const backdropProps = useDialog(isOpen, onClose, closeRef);
 
   if (!isOpen) return null;
 
@@ -39,21 +48,18 @@ export function AliasModal({
     };
   });
 
-  const filteredBuiltIn = DEFAULT_KOREAN_ALIASES.filter((item) => {
-    if (!query.trim()) return true;
-    const q = query.toLowerCase();
-    return (
-      item.matchEn.toLowerCase().includes(q) ||
-      item.ko.toLowerCase().includes(q) ||
-      String(item.appid ?? "").includes(q)
-    );
-  });
+  const q = toSearchText(query);
+  const filteredBuiltIn = DEFAULT_KOREAN_ALIASES.filter((item) =>
+    [item.matchEn, String(item.appid ?? ""), ...getAliasNames(item)].some(
+      (text) => toSearchText(text).includes(q)
+    )
+  );
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     const parsedId = Number(newAppId.trim());
     if (!Number.isFinite(parsedId) || parsedId <= 0 || !newKo.trim()) return;
-    onSaveAlias(parsedId, newKo.trim(), newEn.trim() || undefined);
+    if (!onSaveAlias(parsedId, newKo.trim(), newEn.trim() || undefined)) return;
     setNewAppId("");
     setNewKo("");
     setNewEn("");
@@ -65,6 +71,7 @@ export function AliasModal({
       role="dialog"
       aria-modal="true"
       aria-label="한글명 사전 관리"
+      {...backdropProps}
     >
       <div className="flex max-h-[85vh] w-full max-w-[680px] flex-col overflow-hidden rounded-2xl border border-[#EAE2DA] bg-[#FCF9F6] shadow-xl">
         {/* Header */}
@@ -83,6 +90,7 @@ export function AliasModal({
             </div>
           </div>
           <button
+            ref={closeRef}
             type="button"
             onClick={onClose}
             aria-label="닫기"
@@ -207,8 +215,8 @@ export function AliasModal({
                   className="flex items-center justify-between rounded-lg bg-[#FAF7F3] px-3 py-1.5 text-[12px]"
                 >
                   <span className="truncate text-[#6E655D]">{item.matchEn}</span>
-                  <span className="ml-2 shrink-0 font-semibold text-[#4A7856]">
-                    {item.ko}
+                  <span className="ml-2 max-w-[65%] shrink-0 text-right font-semibold text-[#4A7856]">
+                    {getAliasNames(item).join(" · ")}
                   </span>
                 </div>
               ))}
