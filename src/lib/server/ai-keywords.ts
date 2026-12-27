@@ -1,6 +1,7 @@
 import { toNaverQueryKeyword } from "@/lib/keyword-utils";
 
 const MAX_TITLE_LENGTH = 200;
+const MAX_KO_NAMES = 3;
 export const MAX_AI_GAMES = 40;
 
 export interface AiGameInput {
@@ -143,7 +144,7 @@ export async function suggestKeywords(
 
 규칙 (필수 준수):
 1. 각 항목은 {"appid": 숫자, "ko": ["한글후보1", "한글후보2"], "en": ["영문메인제목"]} 형식으로 출력한다.
-2. "ko" 배열에는 한국 게이머들이 네이버에서 실제로 검색하는 대표 한글명(또는 한글 음차/약칭)을 최대 2개만 넣는다.
+2. "ko" 배열에는 한국 게이머들이 네이버에서 실제로 검색하는 대표 한글명(또는 한글 음차/약칭)을 최대 ${MAX_KO_NAMES}개만 넣는다.
    - 예: "Brick by Brick: Tidy Up the Small Town!" -> ko: ["브릭바이브릭"], en: ["Brick by Brick"]
    - 예: "Crimson Desert" -> ko: ["붉은사막"], en: ["Crimson Desert"]
    - 예: "일곱 개의 대죄: Origin" -> ko: ["일곱개의대죄오리진"], en: ["Seven Deadly Sins Origin"]
@@ -153,7 +154,8 @@ export async function suggestKeywords(
    - 예: "Call of Duty: Modern Warfare 4" -> "콜오브듀티" 금지
    - 부제만 단독으로 넣는 것도 금지한다. 예: "소녀전선2: 망명" -> ko: ["소녀전선2망명", "소녀전선2"] ("망명" 금지)
    - 영화·드라마·일반 단어와 똑같은 이름은 다른 검색이 섞이므로 넣지 않는다. 예: "Marvel's Spider-Man 2" -> ko: ["마블스파이더맨2"] ("스파이더맨2" 금지)
-   - 한글 음차는 한국 커뮤니티에서 실제로 쓰는 표기로 넣고, 표기가 갈릴 수 있으면 서로 다른 표기 2개를 넣는다. 예: "It Takes Two" -> ko: ["잇테이크투"], "Defilade" -> ko: ["디필레이드", "데필레이드"]
+   - 한글 음차는 한국 커뮤니티에서 실제로 쓰는 표기로 넣는다. 예: "It Takes Two" -> ko: ["잇테이크투"]
+   - 제목에 한글이 없는 게임은 음차 표기가 갈리기 쉬우므로, 실제로 쓰일 만한 서로 다른 표기를 ${MAX_KO_NAMES}개까지 넣는다. 예: "Defilade" -> ko: ["디필레이드", "데필레이드"], "Granblue Fantasy: Relink" -> ko: ["그랑블루판타지리링크", "그랑블루리링크", "그랑블루판타지릴링크"]
 5. 절대 금지:
    - 특수문자(:, -, !, ., ', ~) 포함 금지
    - "en", "kr", "게임", "스팀", "공략", "다운로드" 같은 접미사 추가 절대 금지 (예: "붉은사막en" 금지)
@@ -189,7 +191,7 @@ ${JSON.stringify(games)}`;
                 .map((s) => sanitizeCandidate(s, "ko", source.nameKo))
                 .filter(Boolean)
             )
-          ).slice(0, 2)
+          ).slice(0, MAX_KO_NAMES)
         : [];
       const enList = Array.isArray(item.en)
         ? Array.from(

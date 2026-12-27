@@ -507,7 +507,7 @@ export function DashboardClient() {
             setProgress({
               current: 0,
               total: 0,
-              label: "오늘의 첫 조회라 새로 만드는 중... (약 20초)",
+              label: "오늘의 첫 조회라 새로 만드는 중... (약 30초)",
             });
           }
           res = await build();

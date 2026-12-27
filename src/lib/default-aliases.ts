@@ -163,4 +163,11 @@ export const DEFAULT_KOREAN_ALIASES: BuiltInAlias[] = [
   { appid: 1477590, matchEn: "EZ2ON REBOOT : R", ko: "이지투온" },
   { appid: 5246700, matchEn: "Defilade", ko: "디필레이드" },
   { appid: 4348910, matchEn: "Probably Stolen - Cyberpunk Shopkeeper Sim", ko: "프로바블리스톨른" },
+  { appid: 881020, matchEn: "Granblue Fantasy: Relink", ko: "그랑블루판타지리링크" },
+  { appid: 5458210, matchEn: "How They Built the Pyramids", ko: "하우데이빌트더피라미드" },
+  { appid: 728880, matchEn: "Overcooked! 2", ko: "오버쿡드2" },
+  { appid: 1145350, matchEn: "Hades II", ko: "하데스2" },
+  { appid: 4282500, matchEn: "hololive Dreams", ko: "홀로라이브드림즈" },
+  { appid: 5266240, matchEn: "Potato Please", ko: "포테이토플리즈" },
+  { appid: 4150720, matchEn: "Drunken Goddess Reflux", ko: "푸키가디스샷트릭", alt: ["드렁큰가디스리플럭스"], altEn: ["PUKEY GODDESS SHOT TRICK"] },
 ];
